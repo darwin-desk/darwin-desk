@@ -10,7 +10,7 @@ Read [`SPEC.md`](SPEC.md) and [`specs/plan.md`](specs/plan.md) before changing a
 - Small, frequent commits under your own name. No commits after submission.
 
 ## Package names (use these, not older ones)
-- Hedera SDK: `@hiero-ledger/sdk` (not `@hashgraph/sdk`)
+- Hedera SDK: `@hiero-ledger/sdk` pinned to `2.90.1`, the exact version `@x402/hedera` depends on (a second SDK version breaks `PrivateKey` types). Not `@hashgraph/sdk`.
 - Hedera Agent Kit: `@hashgraph/hedera-agent-kit` v4, plugins from `@hashgraph/hedera-agent-kit/plugins`
 - x402: `@x402/hedera`; seller routes use `extra: { paymentFlow: "upfront" }`
 - Scaffold: `npx scaffold-hbar@latest`

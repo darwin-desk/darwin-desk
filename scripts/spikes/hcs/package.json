@@ -7,6 +7,6 @@
   },
   "dependencies": {
     "@darwin/shared": "workspace:*",
-    "@hiero-ledger/sdk": "^2.91.0"
+    "@hiero-ledger/sdk": "2.90.1"
   }
 }

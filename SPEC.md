@@ -127,7 +127,8 @@ Formats follow ENSIP-26 (`agent-context`, `agent-endpoint[...]`), ENSIP-28 (acco
 | Language | TypeScript run by Node.js ≥ 22.18 type stripping (no build step), pnpm monorepo, `node:test` |
 | Validation | `zod` (also used by the Hedera Agent Kit and x402) |
 | Hedera | `@hiero-ledger/sdk`, `@hashgraph/hedera-agent-kit` (v4), mirror node REST |
-| x402 | `@x402/hedera` (+ core/fetch), facilitator Blocky402 → x402.org → Launa (testnet) |
+| x402 | `@x402/hedera` (+ core/fetch), facilitator Blocky402 → x402.org → Launa (testnet); HBAR asset `0.0.0`, amounts in tinybars |
+| HTTP | `express` + `@x402/express` |
 | DeFi | SaucerSwap testnet router + quoter |
 | Market data | Mainnet mirror node, SaucerSwap mainnet API, Pyth |
 | ENS | viem + ENSv2 on Sepolia (registry via Subregistry Lab), ens-cli for checks |
