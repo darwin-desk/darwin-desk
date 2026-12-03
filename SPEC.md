@@ -130,7 +130,7 @@ Formats follow ENSIP-26 (`agent-context`, `agent-endpoint[...]`), ENSIP-28 (acco
 | x402 | `@x402/hedera` (+ core/fetch), facilitator Blocky402 → x402.org → Launa (testnet); HBAR asset `0.0.0`, amounts in tinybars |
 | HTTP | `express` + `@x402/express` |
 | DeFi | SaucerSwap testnet router + quoter |
-| Market data | Mainnet mirror node, SaucerSwap mainnet API, Pyth |
+| Market data | HBAR/SAUCE from the SaucerSwap V1 pool reserves via the mainnet mirror node (`@darwin/hedera` `getSaucePrice`, historical blocks for series); SaucerSwap REST API as a secondary source; Pyth for HBAR/USD |
 | ENS | viem + ENSv2 on Sepolia (registry via Subregistry Lab), ens-cli for checks |
 | LLM | Gemini API free tier (`gemini-3.5-flash-lite`), structured JSON + schema validation |
 | Storage | SQLite cache; HCS is the source of truth |
