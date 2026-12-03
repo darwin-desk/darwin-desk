@@ -1,0 +1,22 @@
+# secrets
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# dependencies and builds
+node_modules/
+dist/
+.next/
+coverage/
+
+# local data
+*.db
+*.sqlite
+data/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
