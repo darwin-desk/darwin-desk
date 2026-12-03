@@ -1,0 +1,12 @@
+{
+  "name": "@darwin/spike-hcs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file=../../../.env index.ts"
+  },
+  "dependencies": {
+    "@darwin/shared": "workspace:*",
+    "@hiero-ledger/sdk": "^2.91.0"
+  }
+}
