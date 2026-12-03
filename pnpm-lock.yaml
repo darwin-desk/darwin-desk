@@ -200,7 +200,14 @@ importers:
 
   packages/ens: {}
 
-  packages/hedera: {}
+  packages/hedera:
+    dependencies:
+      '@darwin/shared':
+        specifier: workspace:*
+        version: link:../shared
+      '@hiero-ledger/sdk':
+        specifier: 2.90.1
+        version: 2.90.1
 
   packages/runway:
     dependencies:

@@ -2,5 +2,9 @@
   "name": "@darwin/hedera",
   "private": true,
   "type": "module",
-  "exports": "./src/index.ts"
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@darwin/shared": "workspace:*",
+    "@hiero-ledger/sdk": "2.90.1"
+  }
 }
