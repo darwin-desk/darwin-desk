@@ -1,0 +1,12 @@
+{
+  "network": "hedera:testnet",
+  "signalsTopicId": "0.0.11720673",
+  "agents": [
+    {
+      "name": "news",
+      "ensName": "news.darwin.eth",
+      "hederaAccountId": "0.0.11720674",
+      "ledgerTopicId": "0.0.11720675"
+    }
+  ]
+}

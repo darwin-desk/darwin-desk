@@ -1,0 +1,114 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Signal } from "@darwin/shared";
+import { findAgent, loadFleet, publicFleet, readLatestSignal, saveFleet, type Fleet } from "./fleet.ts";
+
+const fleet: Fleet = {
+  signalsTopicId: "0.0.1000",
+  agents: [
+    {
+      record: {
+        name: "news",
+        ensName: "news.darwin.eth",
+        role: "signal",
+        hederaAccountId: "0.0.5001",
+        status: "alive",
+        generation: 0,
+        parent: null,
+        genome: {
+          pricePolicy: "demand",
+          priceStep: 0.1,
+          modelTier: "cheap",
+          dataFrequencyMinutes: 5,
+          dataSource: "free",
+          lowThreshold: 10,
+          surplusThreshold: 5,
+          targetMargin: 0.2,
+          horizonMinutes: 15,
+          confidenceThreshold: 0.55,
+        },
+        mode: "BALANCED",
+        price: 0.01,
+      },
+      keys: { accountId: "0.0.5001", privateKey: "00".repeat(32), evmAddress: `0x${"00".repeat(20)}` },
+      ledgerTopicId: "0.0.2000",
+    },
+    {
+      record: {
+        name: "ghost",
+        ensName: "ghost.darwin.eth",
+        role: "signal",
+        hederaAccountId: "0.0.5002",
+        status: "retired",
+        generation: 0,
+        parent: null,
+        genome: {
+          pricePolicy: "fixed",
+          priceStep: 0.1,
+          modelTier: "rules",
+          dataFrequencyMinutes: 15,
+          dataSource: "free",
+          lowThreshold: 10,
+          surplusThreshold: 5,
+          targetMargin: 0.2,
+          horizonMinutes: 15,
+          confidenceThreshold: 0.55,
+        },
+        mode: "SURVIVAL",
+        price: 0.01,
+      },
+      keys: { accountId: "0.0.5002", privateKey: "11".repeat(32), evmAddress: `0x${"11".repeat(20)}` },
+      ledgerTopicId: "0.0.2001",
+    },
+  ],
+};
+
+test("saveFleet and loadFleet round-trip in a temp dir with file mode 0o600", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "darwin-fleet-"));
+  const path = join(dir, "data", "fleet.json");
+  await saveFleet(path, fleet);
+  assert.equal((await stat(path)).mode & 0o777, 0o600);
+  assert.deepEqual(await loadFleet(path), fleet);
+});
+
+test("loadFleet returns null when the file does not exist", async () => {
+  assert.equal(await loadFleet(join(tmpdir(), "darwin-missing", "fleet.json")), null);
+});
+
+test("publicFleet exposes records only, never keys", () => {
+  const records = publicFleet(fleet);
+  assert.equal(records.length, fleet.agents.length);
+  assert.equal(records[0].name, "news");
+  assert.ok(!JSON.stringify(records).includes("privateKey"));
+  assert.ok(!JSON.stringify(records).includes("evmAddress"));
+});
+
+test("findAgent matches alive agents only", () => {
+  assert.equal(findAgent(fleet, "news")?.record.name, "news");
+  assert.equal(findAgent(fleet, "ghost"), undefined);
+  assert.equal(findAgent(fleet, "nobody"), undefined);
+});
+
+test("readLatestSignal returns the signal, null when missing or invalid", async () => {
+  const root = await mkdtemp(join(tmpdir(), "darwin-signals-"));
+  assert.equal(await readLatestSignal(root, "news", Signal.parse), null);
+
+  const signal = Signal.parse({
+    agent: "news",
+    pair: "HBAR/SAUCE",
+    direction: "BUY",
+    confidence: 0.6,
+    horizonMinutes: 15,
+    rationale: "test",
+    createdAt: "2026-12-04T12:00:00Z",
+  });
+  await mkdir(join(root, "data", "signals"), { recursive: true });
+  await writeFile(join(root, "data", "signals", "news.json"), JSON.stringify(signal));
+  assert.deepEqual(await readLatestSignal(root, "news", Signal.parse), signal);
+
+  await writeFile(join(root, "data", "signals", "news.json"), JSON.stringify({ ...signal, confidence: 2 }));
+  assert.equal(await readLatestSignal(root, "news", Signal.parse), null);
+});

@@ -1,0 +1,96 @@
+// The local fleet registry: data/fleet.json holds one AgentRecord per agent
+// plus the agent's Hedera keys and ledger topic. Never committed (data/ is
+// gitignored), never returned to clients — publicFleet strips the keys.
+
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { AgentRecord, type AgentRecord as AgentRecordType, type Signal } from "@darwin/shared";
+import type { AgentKeys } from "@darwin/hedera";
+
+export interface FleetAgent {
+  record: AgentRecordType;
+  keys: AgentKeys;
+  ledgerTopicId: string;
+}
+
+export interface Fleet {
+  signalsTopicId: string;
+  agents: FleetAgent[];
+}
+
+// <root>/data/fleet.json; root defaults to the repo root (this file lives in apps/api/src).
+export function fleetPath(root?: string): string {
+  const base = root ?? resolve(import.meta.dirname, "../../..");
+  return join(base, "data", "fleet.json");
+}
+
+export async function loadFleet(path: string): Promise<Fleet | null> {
+  let raw: string;
+  try {
+    raw = await readFile(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+  return parseFleet(JSON.parse(raw));
+}
+
+// mkdir -p, file mode 0o600: the file carries agent private keys.
+export async function saveFleet(path: string, fleet: Fleet): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, `${JSON.stringify(fleet, null, 2)}\n`, { mode: 0o600 });
+}
+
+export function findAgent(fleet: Fleet, name: string): FleetAgent | undefined {
+  return fleet.agents.find((agent) => agent.record.name === name && agent.record.status === "alive");
+}
+
+// Records only, never keys.
+export function publicFleet(fleet: Fleet): AgentRecordType[] {
+  return fleet.agents.map((agent) => agent.record);
+}
+
+// data/signals/<agent>.json, written by the fleet (T06); null if missing or invalid.
+export async function readLatestSignal(
+  root: string,
+  agent: string,
+  parse: (input: unknown) => Signal,
+): Promise<Signal | null> {
+  const path = join(root, "data", "signals", `${agent}.json`);
+  let raw: string;
+  try {
+    raw = await readFile(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+  try {
+    return parse(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+function parseFleet(value: unknown): Fleet {
+  if (typeof value !== "object" || value === null) throw new Error("fleet.json: expected an object");
+  const { signalsTopicId, agents } = value as Record<string, unknown>;
+  if (typeof signalsTopicId !== "string") throw new Error("fleet.json: signalsTopicId must be a string");
+  if (!Array.isArray(agents)) throw new Error("fleet.json: agents must be an array");
+  return {
+    signalsTopicId,
+    agents: agents.map((entry) => {
+      if (typeof entry !== "object" || entry === null) throw new Error("fleet.json: agent entry must be an object");
+      const { record, keys, ledgerTopicId } = entry as Record<string, unknown>;
+      if (typeof ledgerTopicId !== "string" || ledgerTopicId === "") {
+        throw new Error("fleet.json: ledgerTopicId must be a non-empty string");
+      }
+      if (typeof keys !== "object" || keys === null) throw new Error("fleet.json: keys must be an object");
+      for (const field of ["accountId", "privateKey", "evmAddress"] as const) {
+        if (typeof (keys as Record<string, unknown>)[field] !== "string") {
+          throw new Error(`fleet.json: keys.${field} must be a string`);
+        }
+      }
+      return { record: AgentRecord.parse(record), keys: keys as AgentKeys, ledgerTopicId };
+    }),
+  };
+}
