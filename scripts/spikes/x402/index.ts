@@ -62,10 +62,16 @@ app.get("/signal", (_req, res) => {
 });
 const httpServer = app.listen(PORT);
 
-const buyer = new x402Client().register(
-  "hedera:*",
-  new ClientScheme(createClientHederaSigner(operatorId, PrivateKey.fromStringECDSA(operatorKey), { network: NETWORK })),
-);
+// HBAR is not a default x402 asset, so the client must opt in to it; the cap keeps a buggy quote from draining the payer.
+const buyer = x402Client.fromConfig({
+  schemes: [
+    {
+      network: NETWORK,
+      client: new ClientScheme(createClientHederaSigner(operatorId, PrivateKey.fromStringECDSA(operatorKey), { network: NETWORK })),
+    },
+  ],
+  spendControls: { allowedAssets: [{ network: NETWORK, asset: HBAR, maxAmountPerPayment: "10000000" }] },
+});
 const response = await wrapFetchWithPayment(fetch, buyer)(`http://localhost:${PORT}/signal`);
 const result = await new x402HTTPClient(buyer).processResponse(response);
 console.log("status", response.status, "payment", result.paymentStatus);
