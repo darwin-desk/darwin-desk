@@ -124,7 +124,8 @@ Formats follow ENSIP-26 (`agent-context`, `agent-endpoint[...]`), ENSIP-28 (acco
 
 | Layer | Choice |
 | :-- | :-- |
-| Language | TypeScript, Node.js 22.x, pnpm monorepo |
+| Language | TypeScript run by Node.js ≥ 22.18 type stripping (no build step), pnpm monorepo, `node:test` |
+| Validation | `zod` (also used by the Hedera Agent Kit and x402) |
 | Hedera | `@hiero-ledger/sdk`, `@hashgraph/hedera-agent-kit` (v4), mirror node REST |
 | x402 | `@x402/hedera` (+ core/fetch), facilitator Blocky402 → x402.org → Launa (testnet) |
 | DeFi | SaucerSwap testnet router + quoter |

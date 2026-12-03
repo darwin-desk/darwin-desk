@@ -30,7 +30,7 @@ Market data comes from mainnet; payments and trades run on Hedera testnet. The c
 
 ## Run it
 
-Requirements: Node.js 22.x, pnpm (`corepack enable`). Copy `.env.example` to `.env` and fill in testnet values.
+Requirements: Node.js ≥ 22.18, pnpm (`corepack enable`). Then `pnpm install`, `pnpm typecheck`, `pnpm test`. Copy `.env.example` to `.env` and fill in testnet values.
 
 ## Transparency
 
