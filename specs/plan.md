@@ -12,6 +12,37 @@ Source of truth for the product: [`SPEC.md`](../SPEC.md). This file splits it in
 
 Labels: area (`area:hedera`, `area:ens`, `area:runway`, `area:agents`, `area:web`, `area:infra`), `spike`, `blocked`.
 
+### Commands
+
+```bash
+R=hazarkasap/darwin-desk
+
+# 1. See open, unassigned tasks in a milestone
+gh issue list --repo $R --milestone "M0 Foundations and spikes" --search "no:assignee"
+
+# 2. Take one (check it is still unassigned, then tell the team chat)
+gh issue edit <N> --repo $R --add-assignee @me
+
+# 3. Work on main, in small commits; reference the issue
+git pull --rebase
+git commit -m "T05: add replay protection (#10)"
+git push
+
+# 4. Share what others need (spike results, decisions, addresses) on the issue
+gh issue comment <N> --repo $R --body "Facilitator: blocky402 works with upfront; tx: <HashScan link>"
+
+# 5. Finish: last commit says "Closes #<N>", or close by hand
+gh issue close <N> --repo $R --comment "Done in <commit link>"
+
+# Blocked
+gh issue edit <N> --repo $R --add-label blocked
+gh issue comment <N> --repo $R --body "Blocked by #<M>: <reason>"
+```
+
+- Pull before every push (`git pull --rebase`) to avoid conflicts on `main`.
+- Spike results go in the spike folder's `README.md` **and** as a short comment on the issue, so the task that depends on it can start.
+- Board view: https://github.com/hazarkasap/darwin-desk/issues · milestones: https://github.com/hazarkasap/darwin-desk/milestones
+
 ## Milestones and tasks
 
 ### M0 — Foundations and spikes (Fri Dec 4, until 06:00 TRT)
