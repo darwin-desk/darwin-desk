@@ -54,10 +54,14 @@ async function loadEns(): Promise<{ agents: EnsAgentProfile[]; ledgers: AgentLed
             return [];
           }
         });
-        // Reconciliation re-publishes an intent with its new state; newest first, so the
-        // first record per intent_id is its current state.
-        const seen = new Set<string>();
-        const events = decoded.filter((e) => !seen.has(e.intent_id) && seen.add(e.intent_id));
+        // Reconciliation re-publishes an intent with its new state and a new ts. Newest first:
+        // the first record per intent_id is its current state, the last one its original time.
+        const byIntent = new Map<string, LedgerEvent>();
+        for (const e of decoded) {
+          const latest = byIntent.get(e.intent_id);
+          byIntent.set(e.intent_id, latest ? { ...latest, ts: e.ts } : e);
+        }
+        const events = [...byIntent.values()];
         return { ensName: agent.ensName, topicId: agent.ledgerTopicId, events };
       }),
     );
