@@ -49,9 +49,10 @@ AI agents increasingly buy signals and data from other agents. A seller can publ
 | `news` agent account / ledger | `0.0.11720674` / `0.0.11720675` | [Account](https://hashscan.io/testnet/account/0.0.11720674) · [Ledger](https://hashscan.io/testnet/topic/0.0.11720675) |
 | `flow` agent account / ledger | `0.0.11730014` / `0.0.11730015` | [Account](https://hashscan.io/testnet/account/0.0.11730014) · [Ledger](https://hashscan.io/testnet/topic/0.0.11730015) |
 | `control` agent account / ledger | `0.0.11730020` / `0.0.11730025` | [Account](https://hashscan.io/testnet/account/0.0.11730020) · [Ledger](https://hashscan.io/testnet/topic/0.0.11730025) |
+| Trader agent account | `0.0.11730921` | [Account](https://hashscan.io/testnet/account/0.0.11730921) |
 | x402 `upfront` HBAR settlement | `0.0.7162784@1796340425.673344551` | [HashScan](https://hashscan.io/testnet/transaction/0.0.7162784@1796340425.673344551) |
-| SaucerSwap V2 `HBAR -> SAUCE` swap | `0.0.11704239@1796402160.991314068` | [HashScan](https://hashscan.io/testnet/transaction/0.0.11704239@1796402160.991314068) |
-| SaucerSwap V2 `SAUCE -> HBAR` swap | `0.0.11704239@1796402168.713942398` | [HashScan](https://hashscan.io/testnet/transaction/0.0.11704239@1796402168.713942398) |
+| SaucerSwap V2 `HBAR -> SAUCE` swap (live trader) | `0.0.11730921@1796403997.762088968` | [HashScan](https://hashscan.io/testnet/transaction/0.0.11730921@1796403997.762088968) |
+| SaucerSwap V2 `SAUCE -> HBAR` round-trip verification | `0.0.11704239@1796402168.713942398` | [HashScan](https://hashscan.io/testnet/transaction/0.0.11704239@1796402168.713942398) |
 
 ### Ethereum Sepolia (ENSv2)
 
