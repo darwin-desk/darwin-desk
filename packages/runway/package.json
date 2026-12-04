@@ -4,6 +4,7 @@
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
+    "@darwin/hedera": "workspace:*",
     "@darwin/shared": "workspace:*"
   }
 }

@@ -319,6 +319,9 @@ importers:
 
   packages/runway:
     dependencies:
+      '@darwin/hedera':
+        specifier: workspace:*
+        version: link:../hedera
       '@darwin/shared':
         specifier: workspace:*
         version: link:../shared
