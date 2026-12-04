@@ -3,6 +3,7 @@
 // available when the ledger event is written.
 
 import express from "express";
+import { timingSafeEqual } from "node:crypto";
 import type { Client } from "@hiero-ledger/sdk";
 import { HTTPFacilitatorClient } from "@x402/core/server";
 import { decodePaymentSignatureHeader, type HTTPRequestContext, type RoutesConfig } from "@x402/core/http";
@@ -34,6 +35,8 @@ export interface AppDeps {
   latestSignal: (agent: string) => Promise<Signal | null>;
   /** Manual evolution trigger (SPEC.md §8, T17): POST /v1/evolution/run. */
   runEvolution?: () => Promise<unknown>;
+  /** Bearer token guarding the trigger; the server passes DARWIN_ADMIN_TOKEN. */
+  adminToken?: string;
   now?: () => Date;
 }
 
@@ -130,7 +133,31 @@ export function createApp(deps: AppDeps): express.Express {
     res.json({ agents: publicFleet(deps.fleet) });
   });
 
-  app.post("/v1/evolution/run", async (_req, res) => {
+  // Free liveness probe for the panel: no mirror calls, nothing can fail it.
+  app.get("/health", (_req, res) => {
+    res.json({
+      ok: true,
+      agents: deps.fleet.agents.filter((agent) => agent.record.status === "alive").length,
+      uptimeSeconds: Math.floor(process.uptime()),
+    });
+  });
+
+  app.post("/v1/evolution/run", async (req, res) => {
+    // The trigger is admin-gated: without a configured token the route stays
+    // disabled, and the token is compared in constant time so a wrong one
+    // reveals nothing about the right one.
+    if (!deps.adminToken) {
+      res.status(503).json({ error: "evolution trigger disabled" });
+      return;
+    }
+    const header = req.header("authorization");
+    const provided = typeof header === "string" && header.startsWith("Bearer ") ? header.slice("Bearer ".length) : "";
+    const expected = Buffer.from(deps.adminToken, "utf8");
+    const candidate = Buffer.from(provided, "utf8");
+    if (candidate.length !== expected.length || !timingSafeEqual(candidate, expected)) {
+      res.status(401).json({ error: "unauthorized" });
+      return;
+    }
     if (!deps.runEvolution) {
       res.status(503).json({ error: "evolution not configured" });
       return;

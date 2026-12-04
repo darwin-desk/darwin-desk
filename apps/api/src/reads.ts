@@ -22,6 +22,8 @@ export interface ReadDeps {
   fleet: Fleet;
   /** Mirror node REST base; the server passes HEDERA_MIRROR_TESTNET. */
   mirrorUrl?: string;
+  /** Operator account; the stats accountsCreated counter must not count it. */
+  operatorId?: string;
 }
 
 // Same default as readHederaEnv: public testnet mirror.
@@ -97,6 +99,18 @@ async function balanceHbar(mirrorUrl: string, accountId: string): Promise<number
   return Number(entry.balance ?? 0) / 1e8;
 }
 
+// Mirror GET /api/v1/topics/<id>/messages?order=desc&limit=1: the topic's
+// latest sequence number. A just-created topic is not on the mirror yet (404)
+// and an empty one has no messages; both mean 0, not an error.
+async function latestSequenceNumber(mirrorUrl: string, topicId: string): Promise<number> {
+  const res = await fetch(`${mirrorUrl}/api/v1/topics/${topicId}/messages?order=desc&limit=1`);
+  if (res.status === 404) return 0;
+  if (!res.ok) throw new Error(`mirror query for topic ${topicId} failed: HTTP ${res.status}`);
+  const body = (await res.json()) as { messages?: { sequence_number?: unknown }[] };
+  const latest = (body.messages ?? [])[0];
+  return latest === undefined ? 0 : Number(latest.sequence_number ?? 0);
+}
+
 // Same reconciliations summarize() refuses to count (packages/runway economics).
 const UNCOUNTED: ReadonlySet<Reconciliation> = new Set<Reconciliation>(["BLOCKED", "REPLAY", "MISMATCH"]);
 
@@ -104,10 +118,16 @@ interface StatsResponse {
   sales: number | null;
   externalRevenue: number | null;
   internalRevenue: number | null;
+  /** Distinct EXTERNAL payers over all ledgers (issue #23 proof counter). */
+  externalCounterparties: number | null;
+  /** Distinct accounts we created; the operator is not one of them. */
+  accountsCreated: number | null;
   verifyFailed: number | null;
   resolutions: number | null;
   births: number | null;
   retirements: number | null;
+  /** Latest sequence numbers summed over every configured topic. */
+  hcsMessages: number | null;
   agents: { alive: number; retired: number };
 }
 
@@ -231,11 +251,14 @@ export function registerReadRoutes(app: express.Express, deps: ReadDeps): void {
       sales: null,
       externalRevenue: null,
       internalRevenue: null,
+      externalCounterparties: null,
+      accountsCreated: null,
       verifyFailed: null,
       // Counted even when the topic is not configured (SPEC.md §8 proof counters).
       resolutions: 0,
       births: null,
       retirements: null,
+      hcsMessages: null,
       agents: {
         alive: fleet.agents.filter((agent) => agent.record.status === "alive").length,
         retired: fleet.agents.filter((agent) => agent.record.status === "retired").length,
@@ -247,18 +270,30 @@ export function registerReadRoutes(app: express.Express, deps: ReadDeps): void {
       let sales = 0;
       let externalRevenue = 0;
       let internalRevenue = 0;
+      const externalCounterparties = new Set<string>();
+      // Every account we created: agent accounts (alive and retired),
+      // internalAccounts and INTERNAL ledger payers; the operator is not ours.
+      const accounts = new Set<string>(fleet.internalAccounts ?? []);
       for (const agent of fleet.agents) {
+        accounts.add(agent.record.hederaAccountId);
         const events = await readAllTopicValues<LedgerEventType>(mirrorUrl, agent.ledgerTopicId, LedgerEvent.parse);
         const summary = summarize(events);
         sales += summary.sales;
         externalRevenue += summary.externalRevenue;
         internalRevenue += summary.revenue.INTERNAL;
+        for (const event of events) {
+          if (event.counterparty_type === "EXTERNAL") externalCounterparties.add(event.counterparty);
+          if (event.counterparty_type === "INTERNAL") accounts.add(event.counterparty);
+        }
       }
+      if (deps.operatorId !== undefined) accounts.delete(deps.operatorId);
       stats.sales = sales;
       stats.externalRevenue = externalRevenue;
       stats.internalRevenue = internalRevenue;
+      stats.externalCounterparties = externalCounterparties.size;
+      stats.accountsCreated = accounts.size;
     } catch {
-      // sales / externalRevenue / internalRevenue stay null.
+      // sales / revenue / externalCounterparties / accountsCreated stay null.
     }
 
     if (fleet.decisionsTopicId) {
@@ -291,6 +326,26 @@ export function registerReadRoutes(app: express.Express, deps: ReadDeps): void {
       } catch {
         // stays null
       }
+    }
+
+    // Total proof volume: every configured topic's latest sequence number,
+    // summed. Unconfigured topics are skipped; one failing read nulls the
+    // whole sum, because a partial total would undercount the proof.
+    try {
+      const topicIds = [
+        fleet.signalsTopicId,
+        ...fleet.agents.map((agent) => agent.ledgerTopicId),
+        fleet.decisionsTopicId,
+        fleet.resolutionsTopicId,
+        fleet.lineageTopicId,
+      ].filter((topicId): topicId is string => typeof topicId === "string");
+      let hcsMessages = 0;
+      for (const topicId of topicIds) {
+        hcsMessages += await latestSequenceNumber(mirrorUrl, topicId);
+      }
+      stats.hcsMessages = hcsMessages;
+    } catch {
+      // stays null
     }
 
     res.json(stats);
