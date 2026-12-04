@@ -41,7 +41,7 @@ export const CONTROL_INFLATED_CLAIM: ClaimType = Claim.parse({
 export const MODEL_BY_TIER: Record<Genome["modelTier"], string> = {
   rules: "gemini-3.5-flash-lite",
   cheap: "gemini-3.5-flash-lite",
-  strong: "gemini-2.5-pro",
+  strong: "gemini-3.8-flash",
 };
 
 export function modelForTier(tier: Genome["modelTier"]): string {

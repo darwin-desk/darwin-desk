@@ -108,7 +108,8 @@ export function diffRecords(
   const changed: Record<string, string> = {};
   const unchanged: string[] = [];
   for (const [key, value] of Object.entries(target)) {
-    if (current[key] === value) unchanged.push(key);
+    // An empty text record reads back as null (e.g. `parent` of a first-generation agent).
+    if ((current[key] ?? "") === value) unchanged.push(key);
     else changed[key] = value;
   }
   return { changed, unchanged };
@@ -203,6 +204,13 @@ async function main(): Promise<void> {
       const receipt = await publicClient.waitForTransactionReceipt({ hash });
       if (receipt.status !== "success") throw new Error(`gas funding reverted for ${plan.subname}: ${hash}`);
       gasSummary = `funded:0.002 ETH tx=${hash}`;
+      // Public RPCs are load-balanced: the next call can land on a node that has
+      // not seen the funding block yet and estimate gas against a zero balance.
+      for (let i = 0; i < 30 && (await publicClient.getBalance({ address: agentAddress })) < MIN_AGENT_GAS; i++) {
+        await new Promise((done) => setTimeout(done, 2000));
+      }
+      // One more block so every node behind the load balancer has it.
+      await new Promise((done) => setTimeout(done, 15_000));
     }
 
     let agentSummary: string;

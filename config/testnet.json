@@ -5,9 +5,27 @@
   "agents": [
     {
       "name": "news",
-      "ensName": "news.darwin.eth",
+      "ensName": "news.darwin-desk-s3-5bf212.eth",
+      "role": "signal",
       "hederaAccountId": "0.0.11720674",
       "ledgerTopicId": "0.0.11720675"
+    },
+    {
+      "name": "flow",
+      "ensName": "flow.darwin-desk-s3-5bf212.eth",
+      "role": "signal",
+      "hederaAccountId": "0.0.11730014",
+      "ledgerTopicId": "0.0.11730015"
+    },
+    {
+      "name": "control",
+      "ensName": "control.darwin-desk-s3-5bf212.eth",
+      "role": "control",
+      "hederaAccountId": "0.0.11730020",
+      "ledgerTopicId": "0.0.11730025"
     }
-  ]
+  ],
+  "decisionsTopicId": "0.0.11730786",
+  "lineageTopicId": "0.0.11730787",
+  "ensParentName": "darwin-desk-s3-5bf212.eth"
 }

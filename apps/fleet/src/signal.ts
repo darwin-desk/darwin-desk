@@ -53,3 +53,20 @@ export function toSignal(agent: string, llm: LlmSignal, createdAt: Date): Signal
 export function signalHash(signal: Signal): string {
   return createHash("sha256").update(JSON.stringify(signal)).digest("hex");
 }
+
+// Used when the LLM is unreachable: a plain momentum read of the same pool
+// series, so the agent keeps selling a committed signal instead of going dark.
+export const RULE_BAND = 0.005;
+export function ruleSignal(series: PricePoint[], genome: Genome): LlmSignal {
+  const first = series[0]?.saucePerHbar;
+  const last = series.at(-1)?.saucePerHbar;
+  if (first === undefined || last === undefined) throw new Error("empty price series");
+  const change = last / first - 1;
+  const direction = change > RULE_BAND ? "BUY" : change < -RULE_BAND ? "SELL" : "HOLD";
+  return LlmSignal.parse({
+    direction,
+    confidence: 0.55,
+    horizonMinutes: Math.min(60, genome.horizonMinutes),
+    rationale: `Rule-based momentum: SAUCE per HBAR moved ${(change * 100).toFixed(2)}% over the series.`,
+  });
+}

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { Signal, type Genome } from "@darwin/shared";
-import { buildPrompt, parseHeadlines, signalHash, toLlmSignal, toSignal } from "./signal.ts";
+import { buildPrompt, parseHeadlines, ruleSignal, signalHash, toLlmSignal, toSignal } from "./signal.ts";
 
 const genome: Genome = {
   pricePolicy: "demand",
@@ -61,4 +61,12 @@ test("the API's re-parse of the signal file yields the same hash", () => {
   const served = Signal.parse(JSON.parse(JSON.stringify(signal)));
   const expected = createHash("sha256").update(JSON.stringify(served)).digest("hex");
   assert.equal(signalHash(signal), expected);
+});
+
+test("ruleSignal reads momentum with a no-move band", () => {
+  const point = (saucePerHbar: number) => ({ ts: "2026-12-04T00:00:00.000Z", block: 1, saucePerHbar, hbarPerSauce: 1 / saucePerHbar });
+  assert.equal(ruleSignal([point(6.5), point(6.6)], genome).direction, "BUY");
+  assert.equal(ruleSignal([point(6.6), point(6.5)], genome).direction, "SELL");
+  assert.equal(ruleSignal([point(6.5), point(6.51)], genome).direction, "HOLD");
+  assert.throws(() => ruleSignal([], genome));
 });
