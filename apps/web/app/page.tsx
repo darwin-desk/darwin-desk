@@ -1,7 +1,22 @@
-import type { Claim, LedgerEvent } from "@darwin/shared";
-import { darwinDecision, fleet, ledgers, naiveDecision, naivePaid } from "./mock.ts";
+import { AgentRecord, type Claim, type LedgerEvent } from "@darwin/shared";
+import { darwinDecision, ledgers, naiveDecision, naivePaid } from "./mock.ts";
 
 const HASHSCAN = "https://hashscan.io/testnet";
+const API_URL = process.env["DARWIN_API_URL"] ?? "http://localhost:4021";
+
+// Rendered per request: the fleet changes as agents are born and retired.
+export const dynamic = "force-dynamic";
+
+async function loadFleet(): Promise<AgentRecord[] | string> {
+  try {
+    const res = await fetch(`${API_URL}/v1/fleet`, { cache: "no-store" });
+    if (!res.ok) return `GET /v1/fleet answered HTTP ${res.status}`;
+    const body = (await res.json()) as { agents?: unknown };
+    return AgentRecord.array().parse(body.agents);
+  } catch (error) {
+    return `API unreachable at ${API_URL}: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
 
 function TxLink({ txId }: { txId: string | null }) {
   if (txId === null) return <span className="muted">—</span>;
@@ -61,7 +76,15 @@ function Scene() {
   );
 }
 
-function Fleet() {
+function Fleet({ fleet }: { fleet: AgentRecord[] | string }) {
+  if (typeof fleet === "string") {
+    return (
+      <section>
+        <h2>Fleet</h2>
+        <p className="bad">{fleet}</p>
+      </section>
+    );
+  }
   return (
     <section>
       <h2>Fleet</h2>
@@ -144,17 +167,18 @@ function Ledger({ name, events }: { name: string; events: LedgerEvent[] }) {
   );
 }
 
-export default function Home() {
+export default async function Home() {
+  const fleet = await loadFleet();
   return (
     <main>
       <header>
         <h1>Darwin Desk</h1>
-        <p className="muted">Hedera testnet · mock data until the panel reads the API</p>
+        <p className="muted">Hedera testnet · fleet from the API; scene and ledgers are mock data</p>
       </header>
       <Scene />
-      <Fleet />
-      {fleet.map((agent) => (
-        <Ledger key={agent.name} name={agent.name} events={ledgers[agent.name] ?? []} />
+      <Fleet fleet={fleet} />
+      {Object.entries(ledgers).map(([name, events]) => (
+        <Ledger key={name} name={name} events={events} />
       ))}
     </main>
   );

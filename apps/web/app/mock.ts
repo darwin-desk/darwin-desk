@@ -1,58 +1,6 @@
-// Mock data for the panel until it reads the API (SPEC.md §8). Numbers follow the
+// Mock data for the parts of the panel the API does not serve yet (SPEC.md §8). Numbers follow the
 // core scenario in SPEC.md §2; ids and transactions are placeholders, not on-chain.
-import type { AgentRecord, Genome, LedgerEvent, TraderDecision } from "@darwin/shared";
-
-const genome: Genome = {
-  pricePolicy: "demand",
-  priceStep: 0.1,
-  modelTier: "cheap",
-  dataFrequencyMinutes: 15,
-  dataSource: "free",
-  lowThreshold: 10,
-  surplusThreshold: 5,
-  targetMargin: 0.2,
-  horizonMinutes: 15,
-  confidenceThreshold: 0.55,
-};
-
-export const fleet: AgentRecord[] = [
-  {
-    name: "news",
-    ensName: "news.darwin.eth",
-    role: "signal",
-    hederaAccountId: "0.0.5001",
-    status: "alive",
-    generation: 0,
-    parent: null,
-    genome,
-    mode: "BALANCED",
-    price: 0.08,
-  },
-  {
-    name: "flow",
-    ensName: "flow.darwin.eth",
-    role: "signal",
-    hederaAccountId: "0.0.5002",
-    status: "alive",
-    generation: 0,
-    parent: null,
-    genome: { ...genome, dataFrequencyMinutes: 30 },
-    mode: "SURPLUS",
-    price: 0.05,
-  },
-  {
-    name: "control",
-    ensName: "control.darwin.eth",
-    role: "control",
-    hederaAccountId: "0.0.5003",
-    status: "alive",
-    generation: 0,
-    parent: null,
-    genome: { ...genome, modelTier: "strong" },
-    mode: "SURVIVAL",
-    price: 0.2,
-  },
-];
+import type { LedgerEvent, TraderDecision } from "@darwin/shared";
 
 const claimed = { netPnl: 5, accuracy: 0.8, runwayCalls: 120, externalBuyers: 4 };
 const recomputed = { netPnl: -1.2, accuracy: 0.41, runwayCalls: 9, externalBuyers: 0 };
