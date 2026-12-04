@@ -1,8 +1,12 @@
-import { AgentRecord, type Claim, type LedgerEvent } from "@darwin/shared";
-import { darwinDecision, ledgers, naiveDecision, naivePaid } from "./mock.ts";
+import { createEnsPublicClient, listLiveAgents, readEnsEnv } from "@darwin/ens";
+import { decodeTopicMessage } from "@darwin/hedera";
+import { AgentRecord, LedgerEvent, type Claim } from "@darwin/shared";
+import { darwinDecision, naiveDecision, naivePaid } from "./mock.ts";
 
 const HASHSCAN = "https://hashscan.io/testnet";
 const API_URL = process.env["DARWIN_API_URL"] ?? "http://localhost:4021";
+const MIRROR_URL = process.env["HEDERA_MIRROR_TESTNET"] ?? "https://testnet.mirrornode.hedera.com";
+const LEDGER_ROWS = 25;
 
 // Rendered per request: the fleet changes as agents are born and retired.
 export const dynamic = "force-dynamic";
@@ -15,6 +19,44 @@ async function loadFleet(): Promise<AgentRecord[] | string> {
     return AgentRecord.array().parse(body.agents);
   } catch (error) {
     return `API unreachable at ${API_URL}: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
+interface AgentLedger {
+  ensName: string;
+  topicId: string | null;
+  events: LedgerEvent[];
+}
+
+// Agents are discovered from the ENS `agents` index and each ledger topic comes from the
+// agent's `hcs.ledger` record (SPEC.md §6), so the panel needs nothing from the API here.
+async function loadLedgers(): Promise<AgentLedger[] | string> {
+  try {
+    const ens = readEnsEnv();
+    const agents = await listLiveAgents(createEnsPublicClient(ens.rpcUrl), ens.parentName);
+    return await Promise.all(
+      agents.map(async (agent) => {
+        if (agent.ledgerTopicId === null) return { ensName: agent.ensName, topicId: null, events: [] };
+        // Newest first; the shared reader pages oldest first, and reconciliation writes every minute.
+        const res = await fetch(
+          `${MIRROR_URL}/api/v1/topics/${agent.ledgerTopicId}/messages?order=desc&limit=${LEDGER_ROWS}`,
+          { cache: "no-store" },
+        );
+        if (res.status === 404) return { ensName: agent.ensName, topicId: agent.ledgerTopicId, events: [] };
+        if (!res.ok) throw new Error(`mirror HTTP ${res.status} for topic ${agent.ledgerTopicId}`);
+        const body = (await res.json()) as { messages?: { message?: unknown }[] };
+        const events = (body.messages ?? []).flatMap((m) => {
+          try {
+            return [decodeTopicMessage(String(m.message), LedgerEvent.parse)];
+          } catch {
+            return [];
+          }
+        });
+        return { ensName: agent.ensName, topicId: agent.ledgerTopicId, events };
+      }),
+    );
+  } catch (error) {
+    return `Ledgers unavailable: ${error instanceof Error ? error.message : String(error)}`;
   }
 }
 
@@ -120,11 +162,18 @@ function Fleet({ fleet }: { fleet: AgentRecord[] | string }) {
   );
 }
 
-function Ledger({ name, events }: { name: string; events: LedgerEvent[] }) {
+function Ledger({ ensName, topicId, events }: AgentLedger) {
   return (
     <section>
       <h3>
-        Ledger · <code>ledger-{name}</code>
+        Ledger · {ensName}{" "}
+        {topicId === null ? (
+          <span className="bad">no hcs.ledger record</span>
+        ) : (
+          <a href={`${HASHSCAN}/topic/${topicId}`} target="_blank" rel="noreferrer" className="mono">
+            {topicId}
+          </a>
+        )}
       </h3>
       {events.length === 0 ? (
         <p className="muted">No events yet.</p>
@@ -142,8 +191,8 @@ function Ledger({ name, events }: { name: string; events: LedgerEvent[] }) {
             </tr>
           </thead>
           <tbody>
-            {events.map((e) => (
-              <tr key={e.intent_id}>
+            {events.map((e, i) => (
+              <tr key={`${e.intent_id}-${i}`}>
                 <td className="mono">{e.ts.slice(11, 19)}</td>
                 <td>{e.direction === "INBOUND_SALE" ? "sale" : "cost"}</td>
                 <td>
@@ -168,18 +217,23 @@ function Ledger({ name, events }: { name: string; events: LedgerEvent[] }) {
 }
 
 export default async function Home() {
-  const fleet = await loadFleet();
+  const [fleet, ledgers] = await Promise.all([loadFleet(), loadLedgers()]);
   return (
     <main>
       <header>
         <h1>Darwin Desk</h1>
-        <p className="muted">Hedera testnet · fleet from the API; scene and ledgers are mock data</p>
+        <p className="muted">Hedera testnet · fleet from the API, ledgers from ENS and HCS; the scene is mock data</p>
       </header>
       <Scene />
       <Fleet fleet={fleet} />
-      {Object.entries(ledgers).map(([name, events]) => (
-        <Ledger key={name} name={name} events={events} />
-      ))}
+      {typeof ledgers === "string" ? (
+        <section>
+          <h2>Ledgers</h2>
+          <p className="bad">{ledgers}</p>
+        </section>
+      ) : (
+        ledgers.map((ledger) => <Ledger key={ledger.ensName} {...ledger} />)
+      )}
     </main>
   );
 }

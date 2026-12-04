@@ -8,6 +8,8 @@
     "start": "next start"
   },
   "dependencies": {
+    "@darwin/ens": "workspace:*",
+    "@darwin/hedera": "workspace:*",
     "@darwin/shared": "workspace:*",
     "next": "16.5.0",
     "react": "19.3.1",
