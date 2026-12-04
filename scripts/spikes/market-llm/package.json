@@ -1,0 +1,12 @@
+{
+  "name": "@darwin/spike-market-llm",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file=../../../.env signal.mjs"
+  },
+  "dependencies": {
+    "@darwin/hedera": "workspace:*",
+    "@darwin/shared": "workspace:*"
+  }
+}
