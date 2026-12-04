@@ -30,8 +30,8 @@ import {
 } from "./policy.ts";
 import {
   executeSwap,
-  hbarToTinybarBigInt,
-  quoteSwap,
+  fetchAccountSwapStatus,
+  quoteSwapForProposal,
   type SwapExecutionResult,
   type SwapQuote,
 } from "./saucerswap.ts";
@@ -248,14 +248,44 @@ export async function runTraderCycle(options: TraderCycleOptions): Promise<Trade
   }
 
   // Step 6: Quote first, then evaluate all guardrails (including panel approval threshold).
-  const quote = options.quoteTrade
-    ? await options.quoteTrade(proposal)
-    : await quoteSwap({
-        mirrorUrl: options.mirrorUrl,
-        direction: proposal.direction,
-        amountInRaw: hbarToTinybarBigInt(proposal.amountHbar),
-        slippageBps: options.slippageBps,
+  let quote: SwapQuote;
+  if (options.quoteTrade) {
+    quote = await options.quoteTrade(proposal);
+  } else {
+    const accountStatus = options.operatorId
+      ? await fetchAccountSwapStatus(options.mirrorUrl, options.operatorId)
+      : undefined;
+    const quoted = await quoteSwapForProposal({
+      mirrorUrl: options.mirrorUrl,
+      direction: proposal.direction,
+      amountHbar: proposal.amountHbar,
+      slippageBps: options.slippageBps,
+      accountStatus,
+    });
+    if (!quoted.ok) {
+      await emitDecision({
+        id: options.proposalId ?? `notrade_${Date.now()}_${randomUUID().slice(0, 8)}`,
+        ts: now().toISOString(),
+        action: "NO_TRADE",
+        seller: null,
+        rationaleHash: rationaleHash(`${proposal.rationale} [${quoted.reason}: ${quoted.detail}]`),
+        signalsUsed,
+        claimCheck: null,
+        txId: null,
       });
+      return {
+        verifications,
+        boughtSignals,
+        combined,
+        proposal,
+        guardrailVerdict: null,
+        pendingApproval: null,
+        swap: null,
+        decisions,
+      };
+    }
+    quote = quoted.quote;
+  }
 
   const proposalId = options.proposalId ?? `prop_${Date.now()}_${randomUUID().slice(0, 8)}`;
   const verdict = evaluateGuardrails({

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { EnsAgentProfile, VerifyAgentClaimResult } from "@darwin/ens";
 import { Signal, type ClaimCheck, type TraderDecision } from "@darwin/shared";
+import { encodeAbiParameters, parseAbiParameters } from "viem";
 import {
   approveProposal,
   betaAccuracy,
@@ -11,6 +12,7 @@ import {
   createGuardrailState,
   encodeSwapPath,
   evaluateGuardrails,
+  quoteSwapForProposal,
   recordTradeLoss,
   runTraderCycle,
   setEmergencyStop,
@@ -310,4 +312,64 @@ test("runTraderCycle pauses above approvalThresholdHbar until panel approves", a
   assert.equal(executed.guardrailVerdict?.status, "ALLOW");
   assert.equal(swaps, 1);
   assert.equal(encodeSwapPath("HBAR_TO_SAUCE").length, 2 + 40 + 6 + 40);
+});
+
+test("quoteSwapForProposal guards HBAR/SAUCE balances and sizes SAUCE_TO_HBAR in 6-decimal SAUCE", async () => {
+  const quoteResponse = (amountOut: bigint) =>
+    new Response(
+      JSON.stringify({
+        result: encodeAbiParameters(parseAbiParameters("uint256, uint160[], uint32[], uint256"), [
+          amountOut,
+          [],
+          [],
+          90_000n,
+        ]),
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+
+  // HBAR_TO_SAUCE blocked when balance cannot cover swap + gas reserve.
+  const lowHbar = await quoteSwapForProposal({
+    mirrorUrl: "https://mirror.example",
+    direction: "HBAR_TO_SAUCE",
+    amountHbar: 0.4,
+    slippageBps: 200,
+    accountStatus: { hbarTinybars: 60_000_000n, sauceBalanceRaw: 0n },
+  });
+  assert.equal(lowHbar.ok, false);
+  if (!lowHbar.ok) assert.equal(lowHbar.reason, "INSUFFICIENT_HBAR_BALANCE");
+
+  // SAUCE_TO_HBAR blocked when trader holds no SAUCE.
+  const noSauce = await quoteSwapForProposal({
+    mirrorUrl: "https://mirror.example",
+    direction: "SAUCE_TO_HBAR",
+    amountHbar: 0.2,
+    slippageBps: 200,
+    accountStatus: { hbarTinybars: 500_000_000n, sauceBalanceRaw: 0n },
+  });
+  assert.equal(noSauce.ok, false);
+  if (!noSauce.ok) assert.equal(noSauce.reason, "INSUFFICIENT_SAUCE_BALANCE");
+
+  // SAUCE_TO_HBAR sizes input from HBAR->SAUCE reference quote and caps at available SAUCE balance.
+  let calls = 0;
+  const sellQuoted = await quoteSwapForProposal({
+    mirrorUrl: "https://mirror.example",
+    direction: "SAUCE_TO_HBAR",
+    amountHbar: 0.5,
+    slippageBps: 200,
+    accountStatus: { hbarTinybars: 500_000_000n, sauceBalanceRaw: 10_000_000n },
+    fetchImpl: async () => {
+      calls += 1;
+      // 1st call: 0.5 HBAR -> 24 SAUCE (exceeds held 10 SAUCE, so capped to 10_000_000 raw).
+      // 2nd call: 10 SAUCE -> 0.205 HBAR (20_500_000 tinybar).
+      return calls === 1 ? quoteResponse(24_000_000n) : quoteResponse(20_500_000n);
+    },
+  });
+  assert.equal(calls, 2);
+  assert.equal(sellQuoted.ok, true);
+  if (sellQuoted.ok) {
+    assert.equal(sellQuoted.quote.direction, "SAUCE_TO_HBAR");
+    assert.equal(sellQuoted.quote.amountInRaw, 10_000_000n);
+    assert.equal(sellQuoted.quote.expectedOutRaw, 20_500_000n);
+  }
 });

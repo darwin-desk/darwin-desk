@@ -28,6 +28,7 @@ import {
   type TradeProposal as TradeProposalType,
   type WeightedSignal,
 } from "./policy.ts";
+import { ensureSauceAssociated } from "./saucerswap.ts";
 import { runTraderCycle, type TraderCycleResult } from "./trader.ts";
 
 const MAX_POSITION_HBAR = 1;
@@ -36,7 +37,7 @@ const GUARDRAILS: GuardrailConfig = {
   maxPositionHbar: MAX_POSITION_HBAR,
   dailyLossLimitHbar: 2,
   minEdge: 0.2,
-  maxSlippageBps: 100,
+  maxSlippageBps: 200,
   approvalThresholdHbar: 0.5,
   emergencyStop: false,
 };
@@ -92,22 +93,29 @@ export function createTradeProposer(
   const doFetch = options.fetchImpl ?? globalThis.fetch;
   return async (combined, signals) => {
     const model = "gemini-3.5-flash-lite";
-    const response = await doFetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: buildTradePrompt(combined, signals, maxPositionHbar) }] }],
-        generationConfig: { responseMimeType: "application/json", responseJsonSchema: TradeProposal.toJSONSchema() },
-      }),
-    });
-    const body = (await response.json()) as {
-      error?: { message: string };
-      candidates?: { content: { parts: { text: string }[] } }[];
-    };
-    if (!response.ok) throw new Error(`Gemini (${model}) HTTP ${response.status}: ${body.error?.message ?? "unknown error"}`);
-    const text = body.candidates?.[0]?.content.parts[0]?.text;
-    if (text === undefined) throw new Error(`Gemini (${model}) returned no candidate`);
-    return clampTradeProposal(JSON.parse(text), maxPositionHbar);
+    try {
+      const response = await doFetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: buildTradePrompt(combined, signals, maxPositionHbar) }] }],
+          generationConfig: { responseMimeType: "application/json", responseJsonSchema: TradeProposal.toJSONSchema() },
+        }),
+      });
+      const body = (await response.json()) as {
+        error?: { message: string };
+        candidates?: { content: { parts: { text: string }[] } }[];
+      };
+      if (!response.ok) throw new Error(`Gemini (${model}) HTTP ${response.status}: ${body.error?.message ?? "unknown error"}`);
+      const text = body.candidates?.[0]?.content.parts[0]?.text;
+      if (text === undefined) throw new Error(`Gemini (${model}) returned no candidate`);
+      return clampTradeProposal(JSON.parse(text), maxPositionHbar);
+    } catch (error) {
+      console.warn(
+        `Gemini trade proposal failed, falling back to rule-based: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return ruleBasedProposal(combined, maxPositionHbar);
+    }
   };
 }
 
@@ -197,7 +205,7 @@ async function main(): Promise<void> {
     let trader = await readTraderKeys(traderPath);
     const created = trader === null;
     if (trader === null) {
-      const account = await createAgentAccount(setupClient, 5);
+      const account = await createAgentAccount(setupClient, 10);
       trader = { accountId: account.accountId, privateKey: account.privateKey };
       await mkdir(dirname(traderPath), { recursive: true });
       await writeFile(traderPath, `${JSON.stringify(trader, null, 2)}\n`, { mode: 0o600 });
@@ -236,10 +244,21 @@ async function main(): Promise<void> {
       mirrorUrl: hederaEnv.mirrorUrl,
     });
     traderClient = tradingClient;
+    if (!noSwap) {
+      const assoc = await ensureSauceAssociated({
+        client: tradingClient,
+        mirrorUrl: hederaEnv.mirrorUrl,
+        accountId: trader.accountId,
+      });
+      if (assoc.txId) {
+        console.log(`associated SAUCE with trader ${trader.accountId}: https://hashscan.io/testnet/transaction/${assoc.txId}`);
+      }
+    }
     const guardrailState = createGuardrailState();
     const baseProposer = createTradeProposer({
       geminiApiKey: process.env["GEMINI_API_KEY"],
-      maxPositionHbar: MAX_POSITION_HBAR,
+      // Keep autonomous trade sizing within the approval threshold so live swaps do not stall.
+      maxPositionHbar: GUARDRAILS.approvalThresholdHbar,
     });
     const proposer = noSwap
       ? async (combined: CombinedSignalSummary, signals: readonly WeightedSignal[]): Promise<TradeProposalType> => {
@@ -274,7 +293,7 @@ async function main(): Promise<void> {
         expectedMoveFraction: 0.05,
         guardrails: GUARDRAILS,
         guardrailState,
-        slippageBps: 100,
+        slippageBps: GUARDRAILS.maxSlippageBps,
         buySignal: async (label, options) => {
           const endpoint = options.endpoint;
           const bought = await createDarwin({
