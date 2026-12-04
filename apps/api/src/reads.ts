@@ -5,7 +5,7 @@
 
 import type express from "express";
 import { readTopicJson } from "@darwin/hedera";
-import { latestByIntent, runwayCalls, summarize } from "@darwin/runway";
+import { averageCostPerCall, runwayCalls, summarize } from "@darwin/runway";
 import { createEnsPublicClient, readEnsEnv, verifyAgentByLabel } from "@darwin/ens";
 import {
   LedgerEvent,
@@ -13,7 +13,6 @@ import {
   TraderDecision,
   type LedgerEvent as LedgerEventType,
   type LineageEvent as LineageEventType,
-  type Reconciliation,
   type TraderDecision as TraderDecisionType,
 } from "@darwin/shared";
 import type { Fleet, FleetAgent } from "./fleet.ts";
@@ -111,9 +110,6 @@ async function latestSequenceNumber(mirrorUrl: string, topicId: string): Promise
   return latest === undefined ? 0 : Number(latest.sequence_number ?? 0);
 }
 
-// Same reconciliations summarize() refuses to count (packages/runway economics).
-const UNCOUNTED: ReadonlySet<Reconciliation> = new Set<Reconciliation>(["BLOCKED", "REPLAY", "MISMATCH"]);
-
 interface StatsResponse {
   sales: number | null;
   externalRevenue: number | null;
@@ -169,17 +165,11 @@ export function registerReadRoutes(app: express.Express, deps: ReadDeps): void {
         readAllTopicValues<LedgerEventType>(mirrorUrl, agent.ledgerTopicId, LedgerEvent.parse),
       ]);
       const summary = summarize(events);
-      const countedCosts = latestByIntent(events).filter(
-        (event) => event.direction === "OUTBOUND_COST" && !UNCOUNTED.has(event.reconciliation),
-      ).length;
-      // Average cost per counted outbound call; with no calls yet there is no
-      // cost basis and runwayCalls caps itself (RUNWAY_CAP).
-      const averageCostPerCall = countedCosts === 0 ? 0 : summary.costs / countedCosts;
       res.json({
         agent: agent.record.name,
         balance,
         summary,
-        runwayCalls: runwayCalls(balance, averageCostPerCall),
+        runwayCalls: runwayCalls(balance, averageCostPerCall(events)),
         mode: agent.record.mode,
         price: agent.record.price,
       });

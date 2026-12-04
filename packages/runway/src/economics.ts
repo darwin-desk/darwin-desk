@@ -162,6 +162,15 @@ export function latestByIntent(events: readonly LedgerEvent[]): LedgerEvent[] {
   return [...map.values()];
 }
 
+// Average settled cost per counted outbound call; with no calls yet there is no
+// cost basis (0), and runwayCalls() caps itself at RUNWAY_CAP.
+export function averageCostPerCall(events: LedgerEvent[]): number {
+  const costs = latestByIntent(events).filter(
+    (event) => event.direction === "OUTBOUND_COST" && !UNCOUNTED.has(event.reconciliation),
+  );
+  return costs.length === 0 ? 0 : summarize(costs).costs / costs.length;
+}
+
 export function summarize(events: LedgerEvent[]): RevenueSummary {
   // Tinybar-safe sums: accumulate integer tinybars, convert back at the end.
   const revenueTiny: Record<CounterpartyType, number> = { EXTERNAL: 0, RECIPROCAL: 0, INTERNAL: 0 };

@@ -1,12 +1,43 @@
-// Fleet signal loops (`news`, `flow`, `control`). Each tick produces a validated
-// Signal, commits its hash to HCS `signals`, and atomically writes
-// `data/signals/<agent>.json` for the seller API (T04).
+// Fleet signal loops (`news`, `flow`, `control`). Each tick picks the agent's mode
+// from its own balance and ledger, pays for its model call out of its own account,
+// produces a validated Signal, commits its hash to HCS `signals`, and atomically
+// writes `data/signals/<agent>.json` for the seller API (T04).
 // Run all alive fleet agents by default, or pass a single name via FLEET_AGENT / argv[2].
 
+import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { createHederaClient, getSaucePriceSeries, publishJson, readHederaEnv } from "@darwin/hedera";
-import { AgentRecord, LlmSignal, SignalCommitment, type AgentRecord as AgentRecordType } from "@darwin/shared";
+import {
+  createHederaClient,
+  getBalanceHbar,
+  getSaucePriceSeries,
+  publishJson,
+  readHederaEnv,
+  transferHbar,
+  type AgentKeys,
+} from "@darwin/hedera";
+import {
+  averageCostPerCall,
+  buildBlockedCostEvent,
+  buildCostEvent,
+  checkSpend,
+  initialShieldState,
+  planForMode,
+  readAllLedgerEvents,
+  recordSpend,
+  runwayCalls,
+  selectMode,
+  summarize,
+  type ShieldPolicy,
+  type ShieldState,
+} from "@darwin/runway";
+import {
+  AgentRecord,
+  LlmSignal,
+  SignalCommitment,
+  type AgentRecord as AgentRecordType,
+  type Genome,
+} from "@darwin/shared";
 import { buildControlPrompt, modelForTier } from "./control.ts";
 import { buildFlowPrompt, fetchPoolTransfers, summarizePoolFlow } from "./flow.ts";
 import { buildPrompt, parseHeadlines, ruleSignal, signalHash, toLlmSignal, toSignal } from "./signal.ts";
@@ -18,16 +49,31 @@ const HEADLINE_COUNT = 10;
 const geminiKey = process.env["GEMINI_API_KEY"];
 if (!geminiKey) throw new Error("Set GEMINI_API_KEY");
 
+// What one model call costs the agent, paid from its own account to the treasury
+// (the operator) before the call. The control agent's strong tier costs four times more.
+const MODEL_COST_HBAR: Record<Genome["modelTier"], number> = { rules: 0, cheap: 0.001, strong: 0.004 };
+
+const env = readHederaEnv();
+// Model calls are the only outbound spend, and only to the treasury.
+const SHIELD: ShieldPolicy = { perCallLimit: 0.01, dailyLimit: 2, allowedVendors: [env.operatorId] };
+
+interface FleetAgent {
+  record: AgentRecordType;
+  keys: AgentKeys;
+  ledgerTopicId: string;
+}
+
 const root = resolve(import.meta.dirname, "../../..");
-const fleet = JSON.parse(await readFile(join(root, "data", "fleet.json"), "utf8")) as {
+const fleetPath = join(root, "data", "fleet.json");
+const fleet = JSON.parse(await readFile(fleetPath, "utf8")) as {
   signalsTopicId: string;
-  agents: { record: unknown }[];
+  agents: { record: unknown; keys: AgentKeys; ledgerTopicId: string }[];
 };
 
 const filterAgent = process.argv[2] ?? process.env["FLEET_AGENT"];
-const aliveAgents = fleet.agents
-  .map((a) => AgentRecord.parse(a.record))
-  .filter((r) => r.status === "alive" && (!filterAgent || r.name === filterAgent));
+const aliveAgents: FleetAgent[] = fleet.agents
+  .map((a) => ({ ...a, record: AgentRecord.parse(a.record) }))
+  .filter(({ record: r }) => r.status === "alive" && (!filterAgent || r.name === filterAgent));
 
 if (aliveAgents.length === 0) {
   throw new Error(
@@ -37,7 +83,10 @@ if (aliveAgents.length === 0) {
   );
 }
 
-const client = createHederaClient(readHederaEnv());
+const client = createHederaClient(env);
+// In memory: a restart resets the daily total; intents are random, so replay protection holds.
+const shields = new Map<string, ShieldState>();
+let fleetWrites: Promise<void> = Promise.resolve();
 await mkdir(join(root, "data", "signals"), { recursive: true });
 
 async function buildAgentPrompt(record: AgentRecordType): Promise<string> {
@@ -90,16 +139,83 @@ async function askGemini(model: string, prompt: string): Promise<unknown> {
   throw lastError;
 }
 
-async function tick(record: AgentRecordType): Promise<void> {
-  let model = modelForTier(record.genome.modelTier);
-  let llm: LlmSignal;
-  try {
-    llm = toLlmSignal(await askGemini(model, await buildAgentPrompt(record)), record.genome);
-  } catch (error) {
-    console.warn(`[${record.name}] LLM unavailable, using rules:`, error instanceof Error ? error.message : error);
-    llm = ruleSignal(await getSaucePriceSeries({ hours: 3 }), record.genome);
-    model = "rules";
+// SPEC.md §5: the mode comes from the agent's own balance and ledger each tick.
+// Returns the minutes until the next tick (SURVIVAL slows down).
+async function tick(agent: FleetAgent): Promise<number> {
+  const { record } = agent;
+  const [balance, events] = await Promise.all([
+    getBalanceHbar(client, agent.keys.accountId),
+    readAllLedgerEvents(env.mirrorUrl, agent.ledgerTopicId),
+  ]);
+  const runway = runwayCalls(balance, averageCostPerCall(events));
+  const { netProfit } = summarize(events);
+  const mode = selectMode({ runwayCalls: runway, netProfit, genome: record.genome });
+  const plan = planForMode(mode, record.genome, netProfit);
+  if (mode !== record.mode) {
+    // fleet.json is shared with the API and ENS sync: change only this agent's mode,
+    // one write at a time across this process's agents.
+    fleetWrites = fleetWrites.then(async () => {
+      const onDisk = JSON.parse(await readFile(fleetPath, "utf8")) as { agents: { record: { name: string; mode: string } }[] };
+      for (const entry of onDisk.agents) if (entry.record.name === record.name) entry.record.mode = mode;
+      await writeFile(`${fleetPath}.tmp`, `${JSON.stringify(onDisk, null, 2)}\n`, { mode: 0o600 });
+      await rename(`${fleetPath}.tmp`, fleetPath);
+    });
+    await fleetWrites;
+    console.log(`[${record.name}] mode ${record.mode} -> ${mode} (balance ${balance} HBAR, runway ${runway} calls)`);
+    agent.record = { ...record, mode };
   }
+
+  // Pay for the model call first; a refused or failed payment means the free rules.
+  let paid = false;
+  const cost = MODEL_COST_HBAR[plan.modelTier];
+  if (cost > 0) {
+    const ts = new Date().toISOString();
+    const day = ts.slice(0, 10);
+    const request = { intentId: `model_${randomUUID()}`, vendor: env.operatorId, amount: cost, expectedBenefit: record.price };
+    const state = shields.get(record.name) ?? initialShieldState(day);
+    const verdict = checkSpend(SHIELD, state, request, day);
+    const common = {
+      intentId: request.intentId,
+      agent: record.ensName,
+      vendor: env.operatorId,
+      estimated: cost,
+      cap: cost,
+      runwayCalls: runway,
+      mode,
+      ts,
+    };
+    if (verdict.decision === "ALLOW") {
+      const txId = await transferHbar(client, env.operatorId, cost, agent.keys);
+      shields.set(record.name, recordSpend(state, request, day));
+      await publishJson(
+        client,
+        agent.ledgerTopicId,
+        buildCostEvent({ ...common, settled: cost, txId, actionTaken: `model call ${modelForTier(plan.modelTier)}` }),
+      );
+      paid = true;
+    } else {
+      const reason = verdict.decision === "BLOCK" ? verdict.reason : "REPLAY";
+      await publishJson(
+        client,
+        agent.ledgerTopicId,
+        buildBlockedCostEvent({ ...common, outcome: verdict.decision === "REPLAY" ? "REPLAY" : "BLOCKED", reason }),
+      );
+      console.warn(`[${record.name}] model call refused by the spend shield: ${reason}`);
+    }
+  }
+
+  let model = "rules";
+  let llm: LlmSignal | null = null;
+  if (paid) {
+    try {
+      llm = toLlmSignal(await askGemini(modelForTier(plan.modelTier), await buildAgentPrompt(record)), record.genome);
+      model = modelForTier(plan.modelTier);
+    } catch (error) {
+      // The call was paid for, so its cost stays on the ledger.
+      console.warn(`[${record.name}] LLM unavailable, using rules:`, error instanceof Error ? error.message : error);
+    }
+  }
+  llm ??= ruleSignal(await getSaucePriceSeries({ hours: 3 }), record.genome);
   const signal = toSignal(record.name, llm, new Date());
   const hash = signalHash(signal);
   const { sequenceNumber, txId } = await publishJson(
@@ -115,26 +231,28 @@ async function tick(record: AgentRecordType): Promise<void> {
   // The resolver scores every committed signal at expiry from this history.
   await appendFile(join(root, "data", "signals", `${record.name}.history.jsonl`), `${JSON.stringify(signal)}\n`);
   console.log(
-    `[${record.name}/${model}] ${signal.createdAt} ${signal.direction} ${signal.confidence} ${signal.horizonMinutes}m ` +
+    `[${record.name}/${model}/${mode}] ${signal.createdAt} ${signal.direction} ${signal.confidence} ${signal.horizonMinutes}m ` +
       `commitment ${hash} on ${fleet.signalsTopicId} #${sequenceNumber} (${txId})`,
   );
+  return plan.dataFrequencyMinutes;
 }
 
-async function safeTick(record: AgentRecordType): Promise<void> {
+async function loop(agent: FleetAgent): Promise<void> {
+  let minutes = agent.record.genome.dataFrequencyMinutes;
   try {
-    await tick(record);
+    minutes = await tick(agent);
   } catch (error) {
     // Keep the previous (committed) signal on sale; try again next tick.
-    console.error(`[${record.name}] tick failed:`, error instanceof Error ? error.message : error);
+    console.error(`[${agent.record.name}] tick failed:`, error instanceof Error ? error.message : error);
   }
+  setTimeout(() => void loop(agent), minutes * 60_000);
 }
 
-for (const record of aliveAgents) {
-  const everyMs = record.genome.dataFrequencyMinutes * 60_000;
+for (const agent of aliveAgents) {
   console.log(
-    `${record.name} (${record.role}, ${modelForTier(record.genome.modelTier)}): ` +
-      `one signal every ${record.genome.dataFrequencyMinutes} min, commitments to ${fleet.signalsTopicId}`,
+    `${agent.record.name} (${agent.record.role}, ${modelForTier(agent.record.genome.modelTier)}, ` +
+      `${MODEL_COST_HBAR[agent.record.genome.modelTier]} HBAR per model call): ` +
+      `one signal every ${agent.record.genome.dataFrequencyMinutes} min, commitments to ${fleet.signalsTopicId}`,
   );
-  await safeTick(record);
-  setInterval(() => void safeTick(record), everyMs);
+  void loop(agent);
 }

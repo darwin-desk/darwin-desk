@@ -62,7 +62,7 @@ export async function observeTransaction(
   return { kind: "found", amount: observedAmountForEvent(tx, event, agentAccountId) };
 }
 
-async function readAllLedgerEvents(mirrorUrl: string, topicId: string, pageSize = 100): Promise<LedgerEventType[]> {
+export async function readAllLedgerEvents(mirrorUrl: string, topicId: string, pageSize = 100): Promise<LedgerEventType[]> {
   const events: LedgerEventType[] = [];
   let afterSequence: number | undefined;
   while (true) {
