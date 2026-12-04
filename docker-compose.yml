@@ -1,0 +1,29 @@
+# Backend services. Secrets and state live on the host, outside the image:
+#   /data/darwin-desk/.env   testnet keys and API URLs (read-only)
+#   /data/darwin-desk/data/  fleet.json, signals, buyer/trader accounts
+x-darwin: &darwin
+  build: .
+  restart: unless-stopped
+  volumes:
+    - /data/darwin-desk/.env:/app/.env:ro
+    - /data/darwin-desk/data:/app/data
+
+services:
+  api:
+    <<: *darwin
+    working_dir: /app/apps/api
+    command: ["node", "--env-file=/app/.env", "src/server.ts"]
+    expose:
+      - "4021"
+  fleet:
+    <<: *darwin
+    working_dir: /app/apps/fleet
+    command: ["node", "--env-file=/app/.env", "src/run.ts"]
+  resolver:
+    <<: *darwin
+    working_dir: /app/apps/resolver
+    command: ["node", "--env-file=/app/.env", "src/run.ts"]
+  trader:
+    <<: *darwin
+    working_dir: /app/apps/trader
+    command: ["node", "--env-file=/app/.env", "src/run.ts", "--no-swap"]
