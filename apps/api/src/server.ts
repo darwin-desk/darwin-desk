@@ -56,6 +56,16 @@ const app = createApp({
 // settles them against the mirror node. fleet.agents is re-read each cycle so agents
 // born through evolution are covered; the next cycle starts only after this one ends.
 const reconcileFleet = async (): Promise<void> => {
+  // The fleet process owns each agent's mode and writes it to data/fleet.json.
+  try {
+    const onDisk = await loadFleet(path);
+    for (const agent of fleet.agents) {
+      const mode = onDisk?.agents.find((a) => a.record.name === agent.record.name)?.record.mode;
+      if (mode !== undefined) agent.record = { ...agent.record, mode };
+    }
+  } catch (error) {
+    console.error("[fleet modes]", error instanceof Error ? error.message : error);
+  }
   for (const agent of fleet.agents) {
     try {
       const result = await reconcileAgentLedger({

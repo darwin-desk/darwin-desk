@@ -11,6 +11,7 @@ import type { BlockedCostInput, CostInput, SaleInput } from "./ledger.ts";
 import {
   COST_WINDOW,
   RUNWAY_CAP,
+  averageCostPerCall,
   classifyCounterparty,
   expectedSales,
   fixedCostPerSale,
@@ -305,4 +306,28 @@ test("the revenue summary counts each intent once, in its latest reconciliation 
   const summary = summarize(events);
   assert.equal(summary.sales, 1);
   assert.equal(summary.externalRevenue, 0.08);
+});
+
+test("average cost per call counts each paid intent once and skips blocked ones", () => {
+  const cost: CostInput = {
+    intentId: "model_1",
+    agent: "control.darwin.eth",
+    vendor: "0.0.2",
+    estimated: 0.004,
+    cap: 0.004,
+    settled: 0.004,
+    runwayCalls: 500,
+    mode: "BALANCED",
+    txId: "0.0.3@1.1",
+    ts,
+  };
+  const first = buildCostEvent(cost);
+  const events: LedgerEvent[] = [
+    first,
+    { ...first, reconciliation: "MATCH" },
+    buildCostEvent({ ...cost, intentId: "model_2", estimated: 0.002, cap: 0.002, settled: 0.002 }),
+    buildBlockedCostEvent({ ...cost, intentId: "model_3", outcome: "BLOCKED", reason: "DAILY_LIMIT" }),
+  ];
+  assert.equal(averageCostPerCall(events), 0.003);
+  assert.equal(averageCostPerCall([]), 0);
 });
