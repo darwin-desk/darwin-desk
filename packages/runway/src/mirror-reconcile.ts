@@ -32,16 +32,18 @@ export function isDueForReconciliation(
   return nowMs - eventMs >= delayMs;
 }
 
-// Inbound sales check HBAR received by the seller account; outbound costs check
-// HBAR received by the vendor so Hedera network fees paid by the sender do not
-// cause false MISMATCHes.
+// Inbound sales check HBAR received by the seller account. Outbound costs check
+// HBAR that left the agent, less the network fee when the agent paid it: the
+// vendor may itself be the fee payer (the treasury sponsors model-call fees),
+// so its net receipt would not match.
 export function observedAmountForEvent(
   tx: MirrorTransaction,
   event: LedgerEventType,
   agentAccountId: string,
 ): number {
-  const payee = event.direction === "INBOUND_SALE" ? agentAccountId : event.counterparty;
-  return hbarReceivedBy(tx, payee);
+  if (event.direction === "INBOUND_SALE") return hbarReceivedBy(tx, agentAccountId);
+  const agentPaidFee = tx.id.startsWith(`${agentAccountId}-`);
+  return -hbarReceivedBy(tx, agentAccountId) - (agentPaidFee ? tx.chargedFeeTinybar / 1e8 : 0);
 }
 
 export async function observeTransaction(

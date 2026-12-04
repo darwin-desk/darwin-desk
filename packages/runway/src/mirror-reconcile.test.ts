@@ -62,7 +62,7 @@ test("latestByIntent collapses append-only HCS entries and isDueForReconciliatio
   assert.equal(isDueForReconciliation(makeEvent({ tx_id: null }), t60s, RECONCILE_DELAY_MS), false);
 });
 
-test("observedAmountForEvent checks seller account for sales and vendor account for outbound costs", () => {
+test("observedAmountForEvent checks the seller for sales and what left the agent for costs", () => {
   const sale = makeEvent({ direction: "INBOUND_SALE", counterparty: "0.0.2001", settled: 0.08 });
   const saleTx = makeMirrorTx([
     { account: "0.0.2001", amountTinybar: -8_000_000 },
@@ -71,13 +71,27 @@ test("observedAmountForEvent checks seller account for sales and vendor account 
   assert.equal(observedAmountForEvent(saleTx, sale, "0.0.9001"), 0.08);
 
   const cost = makeEvent({ direction: "OUTBOUND_COST", counterparty: "0.0.3001", settled: 0.05 });
-  const costTx = makeMirrorTx([
-    // Agent paid 0.05 HBAR + 0.004 HBAR fee, vendor received exact 0.05 HBAR.
-    { account: "0.0.9001", amountTinybar: -5_400_000 },
-    { account: "0.0.3001", amountTinybar: 5_000_000 },
-    { account: "0.0.98", amountTinybar: 400_000 },
-  ]);
+  const costTx = {
+    ...makeMirrorTx([
+      // Agent paid 0.05 HBAR + 0.004 HBAR fee, vendor received exact 0.05 HBAR.
+      { account: "0.0.9001", amountTinybar: -5_400_000 },
+      { account: "0.0.3001", amountTinybar: 5_000_000 },
+      { account: "0.0.98", amountTinybar: 400_000 },
+    ]),
+    id: "0.0.9001-1796340000-000000001",
+  };
   assert.equal(observedAmountForEvent(costTx, cost, "0.0.9001"), 0.05);
+
+  // The vendor sponsored the fee: its net receipt is 0.05 - 0.004, the agent's debit is exact.
+  const sponsoredTx = {
+    ...makeMirrorTx([
+      { account: "0.0.9001", amountTinybar: -5_000_000 },
+      { account: "0.0.3001", amountTinybar: 4_600_000 },
+      { account: "0.0.98", amountTinybar: 400_000 },
+    ]),
+    id: "0.0.3001-1796340000-000000001",
+  };
+  assert.equal(observedAmountForEvent(sponsoredTx, cost, "0.0.9001"), 0.05);
 });
 
 test("reconcileAgentLedger transitions PENDING -> MATCH after 60 s and skips younger events", async () => {
