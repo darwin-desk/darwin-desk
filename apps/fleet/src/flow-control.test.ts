@@ -63,7 +63,7 @@ test("buildFlowPrompt embeds reserve prices, pool flow stats and genome horizon"
   assert.match(prompt, /flow/);
   assert.match(prompt, /2\.00% over window/);
   assert.match(prompt, /Net WHBAR into pool/);
-  assert.match(prompt, /at most 15/);
+  assert.match(prompt, /at most 60/);
 });
 
 test("control agent uses expensive model, fixed low price, and an inflated claim rejected by T08", () => {
@@ -86,5 +86,5 @@ test("control agent uses expensive model, fixed low price, and an inflated claim
     CONTROL_GENOME,
   );
   assert.match(prompt, /control/);
-  assert.match(prompt, /at most 15/);
+  assert.match(prompt, /at most 60/);
 });

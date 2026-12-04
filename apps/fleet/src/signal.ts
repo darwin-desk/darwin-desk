@@ -40,7 +40,8 @@ export function toLlmSignal(raw: unknown, genome: Genome): LlmSignal {
     ...value,
     confidence: typeof confidence === "number" ? clamp(confidence, 0, 1) : confidence,
     horizonMinutes:
-      typeof horizonMinutes === "number" ? clamp(Math.round(horizonMinutes), 1, genome.horizonMinutes) : horizonMinutes,
+      // Fixed to the genome: short horizons on this pool resolve as "no move" and say nothing.
+      typeof horizonMinutes === "number" ? genome.horizonMinutes : horizonMinutes,
     rationale: typeof rationale === "string" ? rationale.slice(0, 500) : rationale,
   });
 }
@@ -56,7 +57,7 @@ export function signalHash(signal: Signal): string {
 
 // Used when the LLM is unreachable: a plain momentum read of the same pool
 // series, so the agent keeps selling a committed signal instead of going dark.
-export const RULE_BAND = 0.005;
+export const RULE_BAND = 0.002;
 export function ruleSignal(series: PricePoint[], genome: Genome): LlmSignal {
   const first = series[0]?.saucePerHbar;
   const last = series.at(-1)?.saucePerHbar;
@@ -66,7 +67,7 @@ export function ruleSignal(series: PricePoint[], genome: Genome): LlmSignal {
   return LlmSignal.parse({
     direction,
     confidence: 0.55,
-    horizonMinutes: Math.min(60, genome.horizonMinutes),
+    horizonMinutes: genome.horizonMinutes,
     rationale: `Rule-based momentum: SAUCE per HBAR moved ${(change * 100).toFixed(2)}% over the series.`,
   });
 }

@@ -19,7 +19,7 @@ export const FLOW_GENOME: Genome = {
   lowThreshold: 10,
   surplusThreshold: 5,
   targetMargin: 0.2,
-  horizonMinutes: 15,
+  horizonMinutes: 60,
   confidenceThreshold: 0.55,
 };
 

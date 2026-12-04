@@ -13,7 +13,8 @@ import {
 
 // |change| within the band counts as "no move": HOLD is correct inside it,
 // BUY and SELL need a move beyond it.
-export const HOLD_BAND = 0.005;
+// 0.2 %: hourly moves on the SaucerSwap V1 pool are often a few tenths of a percent.
+export const HOLD_BAND = 0.002;
 
 // Must match signalHash in apps/fleet/src/signal.ts and apps/api/src/pricing.ts:
 // the resolver recomputes the hash the fleet committed to the signals topic.
