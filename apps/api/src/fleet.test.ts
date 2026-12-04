@@ -8,6 +8,7 @@ import { findAgent, loadFleet, publicFleet, readLatestSignal, saveFleet, type Fl
 
 const fleet: Fleet = {
   signalsTopicId: "0.0.1000",
+  internalAccounts: ["0.0.7000"],
   agents: [
     {
       record: {
@@ -76,6 +77,16 @@ test("saveFleet and loadFleet round-trip in a temp dir with file mode 0o600", as
 
 test("loadFleet returns null when the file does not exist", async () => {
   assert.equal(await loadFleet(join(tmpdir(), "darwin-missing", "fleet.json")), null);
+});
+
+test("internalAccounts default to [] for older files and survive a round trip", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "darwin-fleet-internal-"));
+  const path = join(dir, "fleet.json");
+  // A fleet file written before the field existed has no internalAccounts.
+  await writeFile(path, JSON.stringify({ signalsTopicId: fleet.signalsTopicId, agents: fleet.agents }));
+  assert.deepEqual((await loadFleet(path))?.internalAccounts, []);
+  await saveFleet(path, fleet);
+  assert.deepEqual((await loadFleet(path))?.internalAccounts, fleet.internalAccounts);
 });
 
 test("publicFleet exposes records only, never keys", () => {

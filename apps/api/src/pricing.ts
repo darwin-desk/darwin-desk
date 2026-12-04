@@ -17,12 +17,14 @@ export function agentNameFromPath(path: string): string | null {
   return match ? match[1] : null;
 }
 
-// Money moving inside our own economy (an agent account or the operator) is
+// Money moving inside our own economy (an agent account, the operator or
+// another account we own, e.g. the naive buyer in fleet.internalAccounts) is
 // INTERNAL; everyone else pays as EXTERNAL (SPEC.md §4.3 fitness counts only
 // external and reciprocal revenue).
 export function counterpartyType(payer: string, fleet: Fleet, operatorId: string): "EXTERNAL" | "INTERNAL" {
   if (payer === operatorId) return "INTERNAL";
   if (fleet.agents.some((agent) => agent.keys.accountId === payer)) return "INTERNAL";
+  if ((fleet.internalAccounts ?? []).includes(payer)) return "INTERNAL";
   return "EXTERNAL";
 }
 

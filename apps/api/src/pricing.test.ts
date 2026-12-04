@@ -6,6 +6,7 @@ import type { Signal } from "@darwin/shared";
 
 const fleet: Fleet = {
   signalsTopicId: "0.0.1000",
+  internalAccounts: ["0.0.6000"],
   agents: [
     {
       record: {
@@ -57,9 +58,10 @@ test("agentNameFromPath extracts the agent from the signal route only", () => {
   assert.equal(agentNameFromPath(""), null);
 });
 
-test("counterpartyType marks the operator and fleet accounts INTERNAL", () => {
+test("counterpartyType marks the operator, fleet accounts and internalAccounts INTERNAL", () => {
   assert.equal(counterpartyType("0.0.9000", fleet, "0.0.9000"), "INTERNAL");
   assert.equal(counterpartyType("0.0.5001", fleet, "0.0.9000"), "INTERNAL");
+  assert.equal(counterpartyType("0.0.6000", fleet, "0.0.9000"), "INTERNAL");
   assert.equal(counterpartyType("0.0.9999", fleet, "0.0.9000"), "EXTERNAL");
 });
 

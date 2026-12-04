@@ -16,6 +16,14 @@ export interface FleetAgent {
 export interface Fleet {
   signalsTopicId: string;
   agents: FleetAgent[];
+  /**
+   * Accounts we own that are neither the operator nor agent accounts (e.g.
+   * the naive buyer); their sales are INTERNAL, never EXTERNAL. Optional in
+   * the type only so hand-written fleet literals can omit it — loadFleet
+   * always fills it, defaulting to [] for files written before the field
+   * existed.
+   */
+  internalAccounts?: string[];
 }
 
 // <root>/data/fleet.json; root defaults to the repo root (this file lives in apps/api/src).
@@ -73,11 +81,19 @@ export async function readLatestSignal(
 
 function parseFleet(value: unknown): Fleet {
   if (typeof value !== "object" || value === null) throw new Error("fleet.json: expected an object");
-  const { signalsTopicId, agents } = value as Record<string, unknown>;
+  const { signalsTopicId, agents, internalAccounts } = value as Record<string, unknown>;
   if (typeof signalsTopicId !== "string") throw new Error("fleet.json: signalsTopicId must be a string");
   if (!Array.isArray(agents)) throw new Error("fleet.json: agents must be an array");
+  if (
+    internalAccounts !== undefined &&
+    (!Array.isArray(internalAccounts) || internalAccounts.some((id) => typeof id !== "string"))
+  ) {
+    throw new Error("fleet.json: internalAccounts must be an array of account id strings");
+  }
   return {
     signalsTopicId,
+    // Older fleet files have no internalAccounts; they behave as an empty list.
+    internalAccounts: internalAccounts === undefined ? [] : internalAccounts,
     agents: agents.map((entry) => {
       if (typeof entry !== "object" || entry === null) throw new Error("fleet.json: agent entry must be an object");
       const { record, keys, ledgerTopicId } = entry as Record<string, unknown>;

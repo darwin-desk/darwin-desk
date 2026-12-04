@@ -6,7 +6,8 @@
   "scripts": {
     "setup": "node --env-file=../../.env src/setup.ts",
     "start": "node --env-file=../../.env src/server.ts",
-    "smoke": "node --env-file=../../.env src/smoke.ts"
+    "smoke": "node --env-file=../../.env src/smoke.ts",
+    "naive-buyer": "node --env-file=../../.env src/naive-buyer.ts"
   },
   "dependencies": {
     "@darwin/hedera": "workspace:*",
