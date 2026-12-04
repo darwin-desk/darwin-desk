@@ -1,5 +1,5 @@
-// Idempotent setup: creates the signals topic and the `news` agent (account
-// + ledger topic) when missing, then saves the fleet to data/fleet.json.
+// Idempotent setup: creates the signals topic and the initial fleet agents
+// (`news`, `flow`, `control`) when missing, then saves to data/fleet.json.
 // Prints topic and account ids only; keys never leave the file.
 
 import { createAgentAccount, createHederaClient, createTopic, readHederaEnv } from "@darwin/hedera";
@@ -19,6 +19,29 @@ const NEWS_GENOME: Genome = {
   confidenceThreshold: 0.55,
 };
 
+const FLOW_GENOME: Genome = {
+  ...NEWS_GENOME,
+};
+
+const CONTROL_GENOME: Genome = {
+  pricePolicy: "fixed",
+  priceStep: 0,
+  modelTier: "strong",
+  dataFrequencyMinutes: 5,
+  dataSource: "x402",
+  lowThreshold: 5,
+  surplusThreshold: 5,
+  targetMargin: 0,
+  horizonMinutes: 15,
+  confidenceThreshold: 0.5,
+};
+
+const INITIAL_AGENTS: { name: string; role: "signal" | "control"; genome: Genome; price: number }[] = [
+  { name: "news", role: "signal", genome: NEWS_GENOME, price: 0.01 },
+  { name: "flow", role: "signal", genome: FLOW_GENOME, price: 0.01 },
+  { name: "control", role: "control", genome: CONTROL_GENOME, price: 0.005 },
+];
+
 const env = readHederaEnv();
 const client = createHederaClient(env);
 const path = fleetPath();
@@ -29,26 +52,27 @@ if (fleet.signalsTopicId === "") {
   console.log(`created signals topic ${fleet.signalsTopicId}`);
 }
 
-if (!findAgent(fleet, "news")) {
+for (const spec of INITIAL_AGENTS) {
+  if (findAgent(fleet, spec.name)) continue;
   const keys = await createAgentAccount(client, 2);
-  const ledgerTopicId = await createTopic(client, "darwin-ledger-news");
+  const ledgerTopicId = await createTopic(client, `darwin-ledger-${spec.name}`);
   fleet.agents.push({
     record: AgentRecord.parse({
-      name: "news",
-      ensName: "news.darwin.eth",
-      role: "signal",
+      name: spec.name,
+      ensName: `${spec.name}.darwin.eth`,
+      role: spec.role,
       hederaAccountId: keys.accountId,
       status: "alive",
       generation: 0,
       parent: null,
-      genome: NEWS_GENOME,
+      genome: spec.genome,
       mode: "BALANCED",
-      price: 0.01,
+      price: spec.price,
     }),
     keys,
     ledgerTopicId,
   });
-  console.log(`created agent news: account ${keys.accountId}, ledger topic ${ledgerTopicId}`);
+  console.log(`created agent ${spec.name} (${spec.role}): account ${keys.accountId}, ledger topic ${ledgerTopicId}`);
 }
 
 await saveFleet(path, fleet);

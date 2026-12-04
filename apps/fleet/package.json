@@ -7,6 +7,7 @@
     "start": "node --env-file=../../.env src/run.ts"
   },
   "dependencies": {
+    "@darwin/ens": "workspace:*",
     "@darwin/hedera": "workspace:*",
     "@darwin/shared": "workspace:*"
   }

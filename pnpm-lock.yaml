@@ -228,6 +228,9 @@ importers:
 
   apps/fleet:
     dependencies:
+      '@darwin/ens':
+        specifier: workspace:*
+        version: link:../../packages/ens
       '@darwin/hedera':
         specifier: workspace:*
         version: link:../../packages/hedera
