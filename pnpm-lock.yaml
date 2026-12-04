@@ -226,7 +226,14 @@ importers:
         specifier: ^2.33.0
         version: 2.33.0
 
-  apps/fleet: {}
+  apps/fleet:
+    dependencies:
+      '@darwin/hedera':
+        specifier: workspace:*
+        version: link:../../packages/hedera
+      '@darwin/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
 
   apps/trader: {}
 

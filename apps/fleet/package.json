@@ -2,5 +2,12 @@
   "name": "@darwin/fleet",
   "private": true,
   "type": "module",
-  "exports": "./src/index.ts"
+  "exports": "./src/index.ts",
+  "scripts": {
+    "start": "node --env-file=../../.env src/run.ts"
+  },
+  "dependencies": {
+    "@darwin/hedera": "workspace:*",
+    "@darwin/shared": "workspace:*"
+  }
 }

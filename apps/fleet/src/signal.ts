@@ -1,0 +1,55 @@
+import { createHash } from "node:crypto";
+import type { PricePoint } from "@darwin/hedera";
+import { LlmSignal, PAIR, Signal, type Genome } from "@darwin/shared";
+
+const ENTITIES: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" };
+
+// RSS <item> titles, newest first as the feed lists them. Feeds use plain or CDATA titles.
+export function parseHeadlines(xml: string, limit: number): string[] {
+  const titles: string[] = [];
+  for (const item of xml.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+    const title = /<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/.exec(item[1] ?? "")?.[1];
+    if (title) titles.push(title.replace(/&(?:amp|lt|gt|quot|#39);/g, (e) => ENTITIES[e] ?? e).trim());
+    if (titles.length === limit) break;
+  }
+  return titles;
+}
+
+export function buildPrompt(series: PricePoint[], headlines: string[], genome: Genome): string {
+  const prices = series.map((p) => `${p.ts} ${p.saucePerHbar.toFixed(4)}`).join("\n");
+  const news = headlines.map((h) => `- ${h}`).join("\n");
+  return `You are the "news" trading signal agent for the ${PAIR} pair on SaucerSwap.
+Hourly SaucerSwap pool prices, SAUCE per 1 HBAR (higher = HBAR stronger), oldest first:
+${prices}
+
+Latest crypto headlines:
+${news}
+
+Give one signal for HBAR against SAUCE: BUY (HBAR will rise vs SAUCE), SELL (fall) or HOLD.
+confidence is your probability of being right (0-1). horizonMinutes is how long the signal holds, at most ${genome.horizonMinutes}.
+Keep the rationale to one or two sentences based only on the data above.`;
+}
+
+// The model follows the JSON schema but not always its numeric bounds; clamp before validating
+// so a slightly out-of-range answer is not a wasted (rate-limited) call.
+export function toLlmSignal(raw: unknown, genome: Genome): LlmSignal {
+  const value = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
+  const { confidence, horizonMinutes, rationale } = value;
+  const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
+  return LlmSignal.parse({
+    ...value,
+    confidence: typeof confidence === "number" ? clamp(confidence, 0, 1) : confidence,
+    horizonMinutes:
+      typeof horizonMinutes === "number" ? clamp(Math.round(horizonMinutes), 1, genome.horizonMinutes) : horizonMinutes,
+    rationale: typeof rationale === "string" ? rationale.slice(0, 500) : rationale,
+  });
+}
+
+export function toSignal(agent: string, llm: LlmSignal, createdAt: Date): Signal {
+  return Signal.parse({ ...llm, agent, pair: PAIR, createdAt: createdAt.toISOString() });
+}
+
+// Must match signalHash in apps/api/src/pricing.ts: the API re-hashes the file it serves.
+export function signalHash(signal: Signal): string {
+  return createHash("sha256").update(JSON.stringify(signal)).digest("hex");
+}
