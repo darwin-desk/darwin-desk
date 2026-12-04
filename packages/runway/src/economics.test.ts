@@ -277,3 +277,32 @@ test("the revenue summary counts settled money by counterparty type", () => {
     sales: 5,
   });
 });
+
+test("the revenue summary counts each intent once, in its latest reconciliation state", () => {
+  const sale = buildSaleEvent({
+    intentId: "req_once",
+    agent: "news.darwin.eth",
+    counterparty: "0.0.4512",
+    counterpartyType: "EXTERNAL",
+    quoted: 0.08,
+    authorized: 0.08,
+    settled: 0.08,
+    marginalCost: 0,
+    allocatedFixedCost: 0,
+    stale: false,
+    runwayCalls: 34,
+    mode: "BALANCED",
+    txId: "0.0.4512@1733300000.000000001",
+    ts,
+  });
+  const disputed = { ...sale, intent_id: "req_disputed" };
+  const events: LedgerEvent[] = [
+    sale,
+    disputed,
+    { ...sale, reconciliation: "MATCH" },
+    { ...disputed, reconciliation: "MISMATCH" },
+  ];
+  const summary = summarize(events);
+  assert.equal(summary.sales, 1);
+  assert.equal(summary.externalRevenue, 0.08);
+});
