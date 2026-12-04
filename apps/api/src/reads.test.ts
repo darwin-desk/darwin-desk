@@ -284,6 +284,7 @@ test("GET /v1/stats sums revenue over all agents and degrades failed sources to 
       externalRevenue: number | null;
       internalRevenue: number | null;
       verifyFailed: number | null;
+      verifyFailedControl: number | null;
       resolutions: number | null;
       births: number | null;
       retirements: number | null;
@@ -293,6 +294,8 @@ test("GET /v1/stats sums revenue over all agents and degrades failed sources to 
     assert.equal(body.externalRevenue, 0.1);
     assert.equal(body.internalRevenue, 0.04);
     assert.equal(body.verifyFailed, 1);
+    // The only rejection was of a signal seller, not a control agent.
+    assert.equal(body.verifyFailedControl, 0);
     assert.equal(body.resolutions, 3);
     assert.equal(body.births, null);
     assert.equal(body.retirements, null);
