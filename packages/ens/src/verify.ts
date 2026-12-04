@@ -107,7 +107,7 @@ export function compareClaims(
   const externalAllowed = Math.floor(r.externalBuyers * tolerance);
   const externalOk = Math.abs(c.externalBuyers - r.externalBuyers) <= externalAllowed;
 
-  // Allow +/- 1 call drift from the 5-minute ENS batch write interval.
+  // Allow +/- 1 call drift from the ENS batch write interval.
   const runwayAllowed = Math.max(1, Math.ceil(r.runwayCalls * tolerance));
   const runwayOk = Math.abs(c.runwayCalls - r.runwayCalls) <= runwayAllowed;
 

@@ -30,5 +30,6 @@ services:
   ens-sync:
     <<: *darwin
     working_dir: /app/apps/fleet
-    # Keeps each agent's ENS claim in step with its ledger; writes only what changed.
-    command: ["sh", "-c", "while true; do node --env-file=/app/.env src/ens-sync.ts; sleep 300; done"]
+    # Keeps each agent's ENS claim in step with its ledger and resolutions; writes only
+    # what changed. Every minute, so a new resolution leaves the claim stale only briefly.
+    command: ["sh", "-c", "while true; do node --env-file=/app/.env src/ens-sync.ts; sleep 60; done"]

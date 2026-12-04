@@ -76,7 +76,7 @@ The control agent is deliberately misconfigured (expensive model, inflated claim
 
 **Reconciliation:** primary evidence is the facilitator's settlement `tx_id`; the record starts `PENDING`. After 60 s the mirror node is queried once: match → `MATCH`, amount differs → `MISMATCH`, mirror unreachable → `UNVERIFIED` (infrastructure error, not a ledger error; retried next cycle). On `MISMATCH` the agent fails closed on outbound spending only.
 
-**Pricing:** cost per sale = marginal cost (fresh check paid per sale) + allocated fixed cost (period production cost ÷ expected sales, moving average of the last 6 periods). On `LOSS_MAKING`: `P_new = (c_marginal + C_fixed / N_expected) × (1 + m_target)`; x402 price and ENS price record are updated (ENS writes batched, at most every 5 min).
+**Pricing:** cost per sale = marginal cost (fresh check paid per sale) + allocated fixed cost (period production cost ÷ expected sales, moving average of the last 6 periods). On `LOSS_MAKING`: `P_new = (c_marginal + C_fixed / N_expected) × (1 + m_target)`; x402 price and ENS price record are updated (ENS writes batched, at most every 5 min). The `metrics` claim is synced every 60 s and written only when it changes, so a new resolution leaves the claim stale for about a minute.
 
 **Modes:** `runway_calls = balance ÷ average cost per call`.
 
