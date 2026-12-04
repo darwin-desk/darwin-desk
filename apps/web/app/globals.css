@@ -102,3 +102,39 @@ th {
   font-weight: 600;
   color: var(--muted);
 }
+
+.counters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.75rem;
+}
+
+.counter {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  background: var(--card);
+}
+
+.counter-value {
+  font-size: 1.5rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.tree,
+.tree ul {
+  list-style: none;
+  margin: 0;
+  padding-left: 1.25rem;
+  border-left: 1px solid var(--line);
+}
+
+.tree {
+  padding-left: 0;
+  border-left: none;
+}
+
+.tree li {
+  padding: 0.25rem 0;
+}

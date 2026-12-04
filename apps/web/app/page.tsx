@@ -1,6 +1,7 @@
-import { createEnsPublicClient, listLiveAgents, readEnsEnv } from "@darwin/ens";
+import { createEnsPublicClient, listAgents, readEnsEnv, type EnsAgentProfile } from "@darwin/ens";
 import { decodeTopicMessage } from "@darwin/hedera";
-import { AgentRecord, LedgerEvent, TraderDecision, type Claim } from "@darwin/shared";
+import { AgentRecord, LedgerEvent, LineageEvent, TraderDecision, type Claim } from "@darwin/shared";
+import { Counters, Lineage, parseStats, type Stats } from "./lineage.tsx";
 
 const HASHSCAN = "https://hashscan.io/testnet";
 const API_URL = process.env["DARWIN_API_URL"] ?? "http://localhost:4021";
@@ -10,25 +11,14 @@ const LEDGER_ROWS = 25;
 // Rendered per request: the fleet changes as agents are born and retired.
 export const dynamic = "force-dynamic";
 
-async function loadFleet(): Promise<AgentRecord[] | string> {
+// GET an API read endpoint; a string is the error to show in that section.
+async function readApi<T>(path: string, parse: (body: unknown) => T): Promise<T | string> {
   try {
-    const res = await fetch(`${API_URL}/v1/fleet`, { cache: "no-store" });
-    if (!res.ok) return `GET /v1/fleet answered HTTP ${res.status}`;
-    const body = (await res.json()) as { agents?: unknown };
-    return AgentRecord.array().parse(body.agents);
+    const res = await fetch(`${API_URL}${path}`, { cache: "no-store" });
+    if (!res.ok) return `GET ${path} answered HTTP ${res.status}`;
+    return parse(await res.json());
   } catch (error) {
-    return `API unreachable at ${API_URL}: ${error instanceof Error ? error.message : String(error)}`;
-  }
-}
-
-async function loadDecisions(): Promise<TraderDecision[] | string> {
-  try {
-    const res = await fetch(`${API_URL}/v1/trader/decisions`, { cache: "no-store" });
-    if (!res.ok) return `GET /v1/trader/decisions answered HTTP ${res.status}`;
-    const body = (await res.json()) as { decisions?: unknown };
-    return TraderDecision.array().parse(body.decisions);
-  } catch (error) {
-    return `API unreachable at ${API_URL}: ${error instanceof Error ? error.message : String(error)}`;
+    return `${path}: ${error instanceof Error ? error.message : String(error)}`;
   }
 }
 
@@ -38,14 +28,16 @@ interface AgentLedger {
   events: LedgerEvent[];
 }
 
-// Agents are discovered from the ENS `agents` index and each ledger topic comes from the
-// agent's `hcs.ledger` record (SPEC.md §6), so the panel needs nothing from the API here.
-async function loadLedgers(): Promise<AgentLedger[] | string> {
+// Agents are discovered from the ENS `agents` index (retired ones included, for the lineage tree)
+// and each live agent's ledger topic comes from its `hcs.ledger` record (SPEC.md §6).
+async function loadEns(): Promise<{ agents: EnsAgentProfile[]; ledgers: AgentLedger[] } | string> {
   try {
     const ens = readEnsEnv();
-    const agents = await listLiveAgents(createEnsPublicClient(ens.rpcUrl), ens.parentName);
-    return await Promise.all(
-      agents.map(async (agent) => {
+    const agents = await listAgents(createEnsPublicClient(ens.rpcUrl), ens.parentName);
+    const ledgers = await Promise.all(
+      agents
+        .filter((agent) => agent.status === "alive")
+        .map(async (agent) => {
         if (agent.ledgerTopicId === null) return { ensName: agent.ensName, topicId: null, events: [] };
         // Newest first; the shared reader pages oldest first, and reconciliation writes every minute.
         const res = await fetch(
@@ -65,8 +57,9 @@ async function loadLedgers(): Promise<AgentLedger[] | string> {
         return { ensName: agent.ensName, topicId: agent.ledgerTopicId, events };
       }),
     );
+    return { agents, ledgers };
   } catch (error) {
-    return `Ledgers unavailable: ${error instanceof Error ? error.message : String(error)}`;
+    return `ENS or mirror node unavailable: ${error instanceof Error ? error.message : String(error)}`;
   }
 }
 
@@ -253,15 +246,24 @@ function Ledger({ ensName, topicId, events }: AgentLedger) {
 }
 
 export default async function Home() {
-  const [fleet, ledgers, decisions] = await Promise.all([loadFleet(), loadLedgers(), loadDecisions()]);
+  const [fleet, ens, decisions, stats, lineage] = await Promise.all([
+    readApi("/v1/fleet", (body) => AgentRecord.array().parse((body as { agents?: unknown }).agents)),
+    loadEns(),
+    readApi("/v1/trader/decisions", (body) => TraderDecision.array().parse((body as { decisions?: unknown }).decisions)),
+    readApi<Stats>("/v1/stats", parseStats),
+    readApi("/v1/lineage", (body) => LineageEvent.array().parse((body as { events?: unknown }).events)),
+  ]);
+  const ledgers = typeof ens === "string" ? ens : ens.ledgers;
   return (
     <main>
       <header>
         <h1>Darwin Desk</h1>
-        <p className="muted">Hedera testnet · fleet and decisions from the API, ledgers from ENS and HCS</p>
+        <p className="muted">Hedera testnet · fleet, decisions and counters from the API; agents and ledgers from ENS and HCS</p>
       </header>
+      <Counters stats={stats} />
       <Scene decisions={decisions} ledgers={ledgers} />
       <Fleet fleet={fleet} />
+      <Lineage agents={typeof ens === "string" ? ens : ens.agents} events={lineage} />
       {typeof ledgers === "string" ? (
         <section>
           <h2>Ledgers</h2>
