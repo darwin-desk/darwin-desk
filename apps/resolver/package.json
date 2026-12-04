@@ -1,0 +1,14 @@
+{
+  "name": "@darwin/resolver",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file=../../.env src/run.ts",
+    "once": "node --env-file=../../.env src/run.ts --once"
+  },
+  "dependencies": {
+    "@darwin/hedera": "workspace:*",
+    "@darwin/shared": "workspace:*",
+    "@hiero-ledger/sdk": "2.90.1"
+  }
+}

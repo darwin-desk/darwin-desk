@@ -66,6 +66,28 @@ export const SignalCommitment = z.object({
   createdAt: isoTime,
 });
 
+// The resolver's verdict on one expired signal: the realized mainnet price move
+// between createdAt and expiresAt, whether the direction held, and the Brier
+// score of the confidence (fitness in SPEC.md §4.3 uses 1 − Brier). committed
+// is false when the hash was not on the signals topic before expiry; those
+// signals are excluded from fitness.
+export const Resolution = z.object({
+  hash: z.string().regex(/^[0-9a-f]{64}$/, "expected a sha-256 hex digest"),
+  agent: z.string().min(1),
+  direction: SignalDirection,
+  confidence: unit,
+  createdAt: isoTime,
+  expiresAt: isoTime,
+  // SAUCE per HBAR at createdAt / at expiresAt; change = priceAtExpiry / priceAtSignal − 1.
+  priceAtSignal: z.number().positive(),
+  priceAtExpiry: z.number().positive(),
+  change: z.number(),
+  correct: z.boolean(),
+  brier: unit,
+  committed: z.boolean(),
+  resolvedAt: isoTime,
+});
+
 export const Claim = z.object({
   netPnl: z.number(),
   accuracy: unit,
@@ -143,6 +165,7 @@ export type SignalDirection = z.infer<typeof SignalDirection>;
 export type LlmSignal = z.infer<typeof LlmSignal>;
 export type Signal = z.infer<typeof Signal>;
 export type SignalCommitment = z.infer<typeof SignalCommitment>;
+export type Resolution = z.infer<typeof Resolution>;
 export type Claim = z.infer<typeof Claim>;
 export type ClaimCheck = z.infer<typeof ClaimCheck>;
 export type Genome = z.infer<typeof Genome>;

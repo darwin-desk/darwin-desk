@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LedgerEvent, LlmSignal, Signal, ledgerTopic } from "./index.ts";
+import { LedgerEvent, LlmSignal, Resolution, Signal, ledgerTopic } from "./index.ts";
 
 const sale = {
   intent_id: "req_01JF8X",
@@ -50,6 +50,30 @@ test("a sold signal carries agent, pair and time", () => {
   const signal = { direction: "HOLD", confidence: 0.5, horizonMinutes: 30, rationale: "flat", agent: "flow", pair: "HBAR/SAUCE", createdAt: "2026-12-05T14:20:00Z" };
   assert.equal(Signal.safeParse(signal).success, true);
   assert.equal(Signal.safeParse({ ...signal, pair: "BTC/USD" }).success, false);
+});
+
+test("a resolution carries the realized move, the verdict and the Brier score", () => {
+  const resolution = {
+    hash: "a".repeat(64),
+    agent: "news",
+    direction: "BUY",
+    confidence: 0.7,
+    createdAt: "2026-12-04T10:00:00Z",
+    expiresAt: "2026-12-04T11:00:00Z",
+    priceAtSignal: 6.25,
+    priceAtExpiry: 6.5,
+    change: 0.04,
+    correct: true,
+    brier: 0.09,
+    committed: true,
+    resolvedAt: "2026-12-04T11:00:01Z",
+  };
+  assert.equal(Resolution.safeParse(resolution).success, true);
+  assert.equal(Resolution.safeParse({ ...resolution, brier: 1.5 }).success, false);
+  assert.equal(Resolution.safeParse({ ...resolution, confidence: 1.2 }).success, false);
+  assert.equal(Resolution.safeParse({ ...resolution, priceAtSignal: 0 }).success, false);
+  assert.equal(Resolution.safeParse({ ...resolution, hash: "not-a-digest" }).success, false);
+  assert.equal(Resolution.safeParse({ ...resolution, direction: "MOON" }).success, false);
 });
 
 test("ledger topic name per agent", () => {

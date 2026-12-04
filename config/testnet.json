@@ -1,6 +1,7 @@
 {
   "network": "hedera:testnet",
   "signalsTopicId": "0.0.11720673",
+  "resolutionsTopicId": "0.0.11721206",
   "agents": [
     {
       "name": "news",

@@ -238,6 +238,18 @@ importers:
         specifier: workspace:*
         version: link:../../packages/shared
 
+  apps/resolver:
+    dependencies:
+      '@darwin/hedera':
+        specifier: workspace:*
+        version: link:../../packages/hedera
+      '@darwin/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      '@hiero-ledger/sdk':
+        specifier: 2.90.1
+        version: 2.90.1
+
   apps/trader:
     dependencies:
       '@darwin/ens':
