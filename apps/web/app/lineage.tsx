@@ -7,6 +7,7 @@ export interface Stats {
   externalRevenue: number | null;
   internalRevenue: number | null;
   verifyFailed: number | null;
+  verifyFailedControl: number | null;
   resolutions: number | null;
   births: number | null;
   retirements: number | null;
@@ -18,6 +19,7 @@ const STAT_FIELDS = [
   "externalRevenue",
   "internalRevenue",
   "verifyFailed",
+  "verifyFailedControl",
   "resolutions",
   "births",
   "retirements",
@@ -50,7 +52,11 @@ export function Counters({ stats }: { stats: Stats | string }) {
     ["Sales", show(stats.sales)],
     ["External revenue", `${show(stats.externalRevenue, 3)} HBAR`],
     ["Internal revenue", `${show(stats.internalRevenue, 3)} HBAR`],
-    ["VERIFY_FAILED", show(stats.verifyFailed)],
+    ["VERIFY_FAILED · control", show(stats.verifyFailedControl)],
+    [
+      "VERIFY_FAILED · other sellers",
+      show(stats.verifyFailed === null || stats.verifyFailedControl === null ? null : stats.verifyFailed - stats.verifyFailedControl),
+    ],
     ["Resolved signals", show(stats.resolutions)],
     ["Births", show(stats.births)],
     ["Retirements", show(stats.retirements)],

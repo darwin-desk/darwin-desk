@@ -110,6 +110,8 @@ interface StatsResponse {
   /** Distinct accounts we created; the operator is not one of them. */
   accountsCreated: number | null;
   verifyFailed: number | null;
+  /** VERIFY_FAILED against control agents; the rest rejected honest sellers. */
+  verifyFailedControl: number | null;
   resolutions: number | null;
   births: number | null;
   retirements: number | null;
@@ -235,6 +237,7 @@ export function registerReadRoutes(app: express.Express, deps: ReadDeps): void {
       externalCounterparties: null,
       accountsCreated: null,
       verifyFailed: null,
+      verifyFailedControl: null,
       // Counted even when the topic is not configured (SPEC.md §8 proof counters).
       resolutions: 0,
       births: null,
@@ -284,7 +287,10 @@ export function registerReadRoutes(app: express.Express, deps: ReadDeps): void {
           fleet.decisionsTopicId,
           TraderDecision.parse,
         );
-        stats.verifyFailed = decisions.filter((decision) => decision.action === "VERIFY_FAILED").length;
+        const failed = decisions.filter((decision) => decision.action === "VERIFY_FAILED");
+        const controls = new Set(fleet.agents.filter((a) => a.record.role === "control").map((a) => a.record.ensName));
+        stats.verifyFailed = failed.length;
+        stats.verifyFailedControl = failed.filter((decision) => controls.has(decision.seller ?? "")).length;
       } catch {
         // stays null
       }
