@@ -111,6 +111,9 @@ export function createApp(deps: AppDeps): express.Express {
   });
 
   const app = express();
+  // Behind one reverse proxy (Traefik) that terminates TLS: take the scheme from
+  // X-Forwarded-Proto so the x402 resource URL is https.
+  app.set("trust proxy", 1);
 
   // Unknown agent names must answer 404 before the payment middleware, which
   // would otherwise fail on the dynamic payTo/price functions.
