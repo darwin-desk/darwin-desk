@@ -11,7 +11,6 @@ import {
   LedgerEvent,
   type AgentRecord as AgentRecordType,
   type Claim as ClaimType,
-  type LedgerEvent as LedgerEventType,
 } from "@darwin/shared";
 import {
   createEnsPublicClient,
@@ -26,6 +25,7 @@ import {
   subnameFor,
   type AgentRecordsInput,
   type TreasuryRecordsInput,
+  type ResolutionSample,
   recomputeClaim,
 } from "@darwin/ens";
 import { parseEther, type Address } from "viem";
@@ -115,18 +115,15 @@ export function diffRecords(
   return { changed, unchanged };
 }
 
-async function readLedgerEvents(mirrorUrl: string, topicId: string): Promise<LedgerEventType[]> {
-  const events: LedgerEventType[] = [];
+async function readAllTopic<T>(mirrorUrl: string, topicId: string, parse: (value: unknown) => T): Promise<T[]> {
+  const items: T[] = [];
   let afterSequence: number | undefined;
   for (;;) {
-    const page = await readTopicJson(mirrorUrl, topicId, (value) => LedgerEvent.parse(value), {
-      afterSequence,
-      limit: 100,
-    });
-    events.push(...page.map((message) => message.value));
-    if (page.length < 100) return events;
+    const page = await readTopicJson(mirrorUrl, topicId, parse, { afterSequence, limit: 100 });
+    items.push(...page.map((message) => message.value));
+    if (page.length < 100) return items;
     const last = page[page.length - 1];
-    if (!last || last.sequenceNumber === afterSequence) return events;
+    if (!last || last.sequenceNumber === afterSequence) return items;
     afterSequence = last.sequenceNumber;
   }
 }
@@ -143,8 +140,14 @@ async function main(): Promise<void> {
   const root = resolve(import.meta.dirname, "../../..");
   const fleet = JSON.parse(await readFile(join(root, "data", "fleet.json"), "utf8")) as {
     agents: FleetAgentWithKeys[];
+    resolutionsTopicId?: string;
   };
   if (!Array.isArray(fleet.agents)) throw new Error("data/fleet.json: agents must be an array");
+  // Buyers score accuracy from the resolutions topic (packages/ens verify.ts); a claim
+  // computed without it reads 0% and fails every check once signals resolve.
+  const resolutions = fleet.resolutionsTopicId
+    ? await readAllTopic(mirrorUrl, fleet.resolutionsTopicId, (value) => value as ResolutionSample)
+    : [];
 
   const publicClient = createEnsPublicClient(env.rpcUrl);
   const ownerWallet = createEnsWalletClient(env.rpcUrl, env.ownerPrivateKey);
@@ -162,12 +165,19 @@ async function main(): Promise<void> {
     const agentAddress = privateKeyToAccount(normalizePrivateKey(entry.keys.privateKey)).address;
     const [profile, ledgerEvents, gasBalance] = await Promise.all([
       readAgentProfile(publicClient, record.name, env.parentName),
-      readLedgerEvents(mirrorUrl, entry.ledgerTopicId),
+      readAllTopic(mirrorUrl, entry.ledgerTopicId, (value) => LedgerEvent.parse(value)),
       publicClient.getBalance({ address: agentAddress }),
     ]);
     const plan = planAgentRecords(
       { record, ledgerTopicId: entry.ledgerTopicId },
-      { parentName: env.parentName, publicApiUrl, agentAddress, actualClaim: recomputeClaim(ledgerEvents) },
+      {
+        parentName: env.parentName,
+        publicApiUrl,
+        agentAddress,
+        actualClaim: recomputeClaim(ledgerEvents, {
+          resolutions: resolutions.filter((r) => r.agent === record.name),
+        }),
+      },
     );
     const treasuryDiff = diffRecords(plan.treasuryRecords, profile.raw);
     const agentDiff = diffRecords(plan.agentRecords, profile.raw);
