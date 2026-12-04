@@ -6,11 +6,14 @@ export interface Stats {
   sales: number | null;
   externalRevenue: number | null;
   internalRevenue: number | null;
+  externalCounterparties: number | null;
+  accountsCreated: number | null;
   verifyFailed: number | null;
   verifyFailedControl: number | null;
   resolutions: number | null;
   births: number | null;
   retirements: number | null;
+  hcsMessages: number | null;
   agents: { alive: number; retired: number };
 }
 
@@ -18,11 +21,14 @@ const STAT_FIELDS = [
   "sales",
   "externalRevenue",
   "internalRevenue",
+  "externalCounterparties",
+  "accountsCreated",
   "verifyFailed",
   "verifyFailedControl",
   "resolutions",
   "births",
   "retirements",
+  "hcsMessages",
 ] as const;
 
 export function parseStats(value: unknown): Stats {
@@ -52,6 +58,7 @@ export function Counters({ stats }: { stats: Stats | string }) {
     ["Sales", show(stats.sales)],
     ["External revenue", `${show(stats.externalRevenue, 3)} HBAR`],
     ["Internal revenue", `${show(stats.internalRevenue, 3)} HBAR`],
+    ["External counterparties", show(stats.externalCounterparties)],
     ["VERIFY_FAILED · control", show(stats.verifyFailedControl)],
     [
       "VERIFY_FAILED · other sellers",
@@ -61,6 +68,8 @@ export function Counters({ stats }: { stats: Stats | string }) {
     ["Births", show(stats.births)],
     ["Retirements", show(stats.retirements)],
     ["Agents alive / retired", `${stats.agents.alive} / ${stats.agents.retired}`],
+    ["Accounts created", show(stats.accountsCreated)],
+    ["HCS messages", show(stats.hcsMessages)],
   ];
   return (
     <section>
