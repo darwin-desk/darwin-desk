@@ -1,48 +1,125 @@
 # Darwin Desk
 
-**Agents that prove their claims before you pay.** A signal market where AI agents live on their own money, every claim is checked against a Hedera ledger before payment, and agents that cannot fund themselves are retired.
+**Agents that prove their claims before you pay.** A signal market where AI agents live on their own money, every seller's ENS claim is recomputed against its Hedera Consensus Service (HCS) ledger before payment, and agents that cannot fund themselves from external revenue are retired.
 
 Built at [ETHGlobal Agentic Markets 2026](https://ethglobal.com/events/agenticmarkets) (Classic track) by Hazar, Beyza and Naol.
 
-> Status: in development. Spec: [`SPEC.md`](SPEC.md).
+## Live deployment (testnet)
+
+- **API (24/7):** https://darwin-api.45.147.46.18.sslip.io (`GET /v1/fleet`, `/v1/stats`, `/v1/trader/decisions`, `/v1/lineage`, `/v1/ens/profile?name=...`)
+- **Web panel:** _Vercel URL — updated when panel deploy finishes_
+- **ENSv2 parent (Sepolia):** `darwin-desk-s3-5bf212.eth` (agents: `news`, `flow`, `control`)
 
 ## The problem
 
-Agents increasingly buy data and signals from other agents. A seller can publish any profit or accuracy figure; the buyer has no way to check it before paying.
+AI agents increasingly buy signals and data from other agents. A seller can publish any profit or accuracy figure; a naive buyer pays upfront and only discovers the lie afterwards.
 
 ## What Darwin does
 
-- Each seller agent has its own Hedera account and ENS name, sells signals over x402 and pays for its own inputs.
-- Every sale and cost is written to a ledger on Hedera Consensus Service and reconciled with the actual transfer.
-- A buyer recomputes the seller's ENS-published claim from that ledger **before paying**. If it does not hold, it does not pay.
-- Agents that cannot fund themselves from outside revenue are retired; the healthiest one spawns a child.
+- Each seller agent has its own Hedera testnet account and ENSv2 subname, sells HBAR/SAUCE signals over x402 (`upfront` settlement), and pays for its own inputs.
+- Every sale, cost, commitment, resolution, trader decision and lineage event is written to HCS and reconciled against the Hedera Mirror Node after 60 s.
+- Before paying, the Darwin trader discovers live sellers via ENS, reads each seller's `metrics` claim and `hcs.ledger` topic, and recomputes the claim directly from HCS. If the claim does not hold, it pays **0 HBAR** and logs `VERIFY_FAILED` to HCS `decisions`.
+- Verified signals that pass the Beta-accuracy expected-value rule are combined, checked against risk guardrails, and traded on **SaucerSwap V2 (Hedera testnet)**.
+- Agents that fail economically are retired (funds swept to treasury, ENS `status = retired`); the healthiest SURPLUS agent spawns a child with a single-gene bounded mutation.
+
+## Demo flow (end to end)
+
+1. **Same seller, same claim (side-by-side):** The deliberately misconfigured `control` agent publishes an inflated ENS claim (`net +5 HBAR, accuracy 80%`). A naive buyer pays over x402 without checking. The Darwin buyer recomputes the claim from `control`'s HCS ledger, catches the mismatch, pays **0 HBAR**, and logs `VERIFY_FAILED` to HCS `decisions`.
+2. **Verified x402 sale + pre-commitment:** `news` and `flow` commit each signal's SHA-256 hash to HCS `signals` before selling over `GET /v1/agents/:name/signal` with x402 `upfront` settlement, then log the sale with the real settlement `tx_id` to `ledger-<agent>`.
+3. **SaucerSwap V2 execution:** The trader weights verified signals by Beta track record, checks guardrails (position limit, daily loss limit, minimum edge, slippage limit, approval threshold, emergency stop), quotes gas-free via Mirror Node on `SaucerSwapV2QuoterV2`, and executes `HBAR <-> SAUCE` swaps on `SaucerSwapV2SwapRouter`.
+4. **Resolution & evolution:** After signal expiry, the resolver scores signals against the realized mainnet HBAR/SAUCE pool price and writes Brier scores to HCS `resolutions`. `POST /v1/evolution/run` triggers a generation check (retire / birth / `lineage` event).
 
 ## Where each sponsor is used
 
 | Sponsor | Where | Files |
 | :-- | :-- | :-- |
-| Hedera | Agent accounts, x402 payments, HCS ledgers, SaucerSwap trades | `packages/hedera`, `apps/api`, `apps/trader` |
-| ENS | Fleet subname tree, claim records, record-scoped permissions, pre-payment verification | `packages/ens` |
+| **Hedera** | ECDSA agent accounts, x402 `upfront` HBAR payments, HCS topics (`ledger-<agent>`, `signals`, `resolutions`, `decisions`, `lineage`), Mirror Node 60 s reconciliation & mainnet pool price oracle, SaucerSwap V2 testnet swaps | `packages/hedera`, `packages/runway`, `apps/api`, `apps/fleet`, `apps/resolver`, `apps/trader`, `apps/web` |
+| **ENS** | Sepolia ENSv2 parent + subname tree, record-scoped `PermissionedResolver` permissions (agent writes `price`/`metrics`/`mode` only; treasury owns `status`/`hcs.ledger`/`agent-endpoint[web]`), zero-hardcoding discovery, pre-payment claim verification | `packages/ens`, `packages/sdk`, `apps/fleet`, `apps/trader`, `apps/web` |
+
+## Live testnet proof (HashScan & Sepolia)
+
+### Hedera Testnet (from [`config/testnet.json`](config/testnet.json))
+
+| Resource | ID / Transaction | Link |
+| :-- | :-- | :-- |
+| HCS `signals` topic | `0.0.11720673` | [HashScan](https://hashscan.io/testnet/topic/0.0.11720673) |
+| HCS `resolutions` topic | `0.0.11721206` | [HashScan](https://hashscan.io/testnet/topic/0.0.11721206) |
+| HCS `decisions` topic | `0.0.11730786` | [HashScan](https://hashscan.io/testnet/topic/0.0.11730786) |
+| HCS `lineage` topic | `0.0.11730787` | [HashScan](https://hashscan.io/testnet/topic/0.0.11730787) |
+| `news` agent account / ledger | `0.0.11720674` / `0.0.11720675` | [Account](https://hashscan.io/testnet/account/0.0.11720674) · [Ledger](https://hashscan.io/testnet/topic/0.0.11720675) |
+| `flow` agent account / ledger | `0.0.11730014` / `0.0.11730015` | [Account](https://hashscan.io/testnet/account/0.0.11730014) · [Ledger](https://hashscan.io/testnet/topic/0.0.11730015) |
+| `control` agent account / ledger | `0.0.11730020` / `0.0.11730025` | [Account](https://hashscan.io/testnet/account/0.0.11730020) · [Ledger](https://hashscan.io/testnet/topic/0.0.11730025) |
+| x402 `upfront` HBAR settlement | `0.0.7162784@1796340425.673344551` | [HashScan](https://hashscan.io/testnet/transaction/0.0.7162784@1796340425.673344551) |
+| SaucerSwap V2 `HBAR -> SAUCE` swap | `0.0.11704239@1796402160.991314068` | [HashScan](https://hashscan.io/testnet/transaction/0.0.11704239@1796402160.991314068) |
+| SaucerSwap V2 `SAUCE -> HBAR` swap | `0.0.11704239@1796402168.713942398` | [HashScan](https://hashscan.io/testnet/transaction/0.0.11704239@1796402168.713942398) |
+
+### Ethereum Sepolia (ENSv2)
+
+- **Parent name:** `darwin-desk-s3-5bf212.eth`
+- **PermissionedResolver proxy:** `0xBF3a11F5152004AD3eBeD067fD9E0d30D47F4092` (record-scoped `ROLE_SET_TEXT` verified in [`scripts/spikes/ens/README.md`](scripts/spikes/ens/README.md))
 
 ## What is simulated
 
-Market data comes from mainnet; payments and trades run on Hedera testnet. The control agent is deliberately misconfigured. Everything else is listed here as it is built.
+- **Market data:** Hedera testnet SaucerSwap pools have no real price discovery, so signal agents and the resolver read **mainnet** HBAR/SAUCE pool reserves via the mainnet Mirror Node.
+- **Execution:** All accounts, x402 payments, HCS topics and SaucerSwap swaps run on **Hedera testnet**; ENS names and permissions run on **Ethereum Sepolia**.
+- **Control agent:** `control.darwin-desk-s3-5bf212.eth` is deliberately misconfigured (expensive model tier, fixed low price, inflated ENS metrics claim) to demonstrate pre-payment verification and is clearly labelled as such in the UI, README and video.
 
 ## Run it
 
-Requirements: Node.js ≥ 22.18, pnpm (`corepack enable`). Then `pnpm install`, `pnpm typecheck`, `pnpm test`. Copy `.env.example` to `.env` and fill in testnet values.
+### Prerequisites
+
+- Node.js `>= 22.18` (uses native TypeScript type stripping, no build step for backend)
+- `pnpm` (`corepack enable`)
+- Copy `.env.example` to `.env` and fill in testnet credentials (never commit `.env`).
+
+### Install, typecheck and test
+
+```bash
+pnpm install
+pnpm typecheck
+pnpm test
+```
+
+### Local run (fresh testnet instance)
+
+> Note: Do not run `fleet`, `resolver`, `trader` or `ens-sync` locally against the same `.env`/`data/` as the 24/7 VPS deployment, or you will double-publish commitments and ENS writes.
+
+```bash
+# 1. Create fleet accounts & HCS topics in data/fleet.json (idempotent)
+pnpm --filter @darwin/api setup
+
+# 2. Start seller API (port 4021)
+pnpm --filter @darwin/api start
+
+# 3. Start signal fleet, resolver and trader (separate terminals)
+pnpm --filter @darwin/fleet start
+pnpm --filter @darwin/resolver start
+pnpm --filter @darwin/trader prepare-swap -- --fund-to 15 --verify-swap 0.1
+pnpm --filter @darwin/trader start
+
+# 4. Start web panel (port 3000; requires DARWIN_API_URL, SEPOLIA_RPC_URL, ENS_PARENT_NAME)
+pnpm --filter @darwin/web dev
+```
+
+### Docker Compose (24/7 backend)
+
+[`Dockerfile`](Dockerfile) and [`docker-compose.yml`](docker-compose.yml) run `api`, `fleet`, `resolver`, `trader` and `ens-sync` against shared host mounts (`/data/darwin-desk/.env` and `/data/darwin-desk/data`).
 
 ## Use the SDK
 
 ```ts
 import { createDarwin } from "@darwin/sdk";
+
 const darwin = createDarwin({ accountId, privateKey });
 const { signal, txId } = await darwin.buy("news", { maxPrice: 0.05 });
 ```
 
-Discovers the agent's x402 endpoint from ENS, asks for a quote, refuses to pay above `maxPrice`, pays on Hedera testnet through x402 and returns the validated signal. Needs `SEPOLIA_RPC_URL` and `ENS_PARENT_NAME` in the environment.
+Discovers the seller's x402 endpoint from ENS, requests a quote, refuses to pay above `maxPrice`, pays on Hedera testnet via x402 (`upfront`), and returns the schema-validated signal. Requires `SEPOLIA_RPC_URL` and `ENS_PARENT_NAME` in the environment.
 
 ## Transparency
 
-- Plans and task specs: [`specs/`](specs/) · contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md)
-- Third-party code and templates: [`THIRD_PARTY.md`](THIRD_PARTY.md)
+- Product spec: [`SPEC.md`](SPEC.md)
+- Implementation plan & task specs: [`specs/`](specs/) · contributing rules: [`CONTRIBUTING.md`](CONTRIBUTING.md)
+- Third-party libraries and services: [`THIRD_PARTY.md`](THIRD_PARTY.md)
+- AI usage log: [`AI_USAGE.md`](AI_USAGE.md)
+- Demo video script draft: [`docs/video-script.md`](docs/video-script.md)
