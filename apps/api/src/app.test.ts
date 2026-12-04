@@ -44,6 +44,7 @@ async function withApp(handler: (port: number) => Promise<void>): Promise<void> 
     hedera: {} as unknown as Client,
     operatorId: "0.0.9000",
     facilitatorUrls: ["https://facilitator.example.test"],
+    mirrorUrl: "https://mirror-app.test",
     latestSignal: async () => null,
     now: () => new Date("2026-12-04T12:00:00Z"),
   });
@@ -107,6 +108,7 @@ test("POST /v1/evolution/run returns 503 when unconfigured and 200 when wired", 
     hedera: {} as unknown as Client,
     operatorId: "0.0.9000",
     facilitatorUrls: ["https://facilitator.example.test"],
+    mirrorUrl: "https://mirror-app.test",
     latestSignal: async () => null,
     runEvolution: async () => {
       triggered += 1;

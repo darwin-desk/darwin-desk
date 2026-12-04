@@ -10,6 +10,7 @@
     "naive-buyer": "node --env-file=../../.env src/naive-buyer.ts"
   },
   "dependencies": {
+    "@darwin/ens": "workspace:*",
     "@darwin/hedera": "workspace:*",
     "@darwin/runway": "workspace:*",
     "@darwin/shared": "workspace:*",

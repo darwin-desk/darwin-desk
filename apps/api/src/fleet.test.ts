@@ -89,6 +89,29 @@ test("internalAccounts default to [] for older files and survive a round trip", 
   assert.deepEqual((await loadFleet(path))?.internalAccounts, fleet.internalAccounts);
 });
 
+test("shared topic ids survive a round trip and older files without them load", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "darwin-fleet-topics-"));
+  const path = join(dir, "fleet.json");
+  const withTopics: Fleet = {
+    ...fleet,
+    decisionsTopicId: "0.0.3000",
+    lineageTopicId: "0.0.3001",
+    resolutionsTopicId: "0.0.3002",
+  };
+  await saveFleet(path, withTopics);
+  const loaded = await loadFleet(path);
+  assert.equal(loaded?.decisionsTopicId, "0.0.3000");
+  assert.equal(loaded?.lineageTopicId, "0.0.3001");
+  assert.equal(loaded?.resolutionsTopicId, "0.0.3002");
+
+  // A fleet file written before the shared topics existed still loads.
+  await writeFile(path, JSON.stringify({ signalsTopicId: fleet.signalsTopicId, agents: fleet.agents }));
+  const older = await loadFleet(path);
+  assert.equal(older?.decisionsTopicId, undefined);
+  assert.equal(older?.lineageTopicId, undefined);
+  assert.equal(older?.resolutionsTopicId, undefined);
+});
+
 test("publicFleet exposes records only, never keys", () => {
   const records = publicFleet(fleet);
   assert.equal(records.length, fleet.agents.length);

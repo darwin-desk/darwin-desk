@@ -12,6 +12,7 @@ import { publishJson } from "@darwin/hedera";
 import type { LedgerEvent, Signal } from "@darwin/shared";
 import { buildSaleEvent } from "@darwin/runway";
 import { findAgent, publicFleet, type Fleet, type FleetAgent } from "./fleet.ts";
+import { registerReadRoutes } from "./reads.ts";
 import { agentNameFromPath, counterpartyType, hbarToTinybars, quoteFor, signalHash } from "./pricing.ts";
 
 const NETWORK = "hedera:testnet";
@@ -24,6 +25,12 @@ export interface AppDeps {
   operatorId: string;
   /** Facilitator clients to try, in order: the first is primary. */
   facilitatorUrls: string[];
+  /**
+   * Mirror node REST base for the free read endpoints (reads.ts); defaults to
+   * the public testnet mirror. Optional only because scripts outside this
+   * task's file list (smoke.ts) also call createApp.
+   */
+  mirrorUrl?: string;
   latestSignal: (agent: string) => Promise<Signal | null>;
   /** Manual evolution trigger (SPEC.md §8, T17): POST /v1/evolution/run. */
   runEvolution?: () => Promise<unknown>;
@@ -112,6 +119,10 @@ export function createApp(deps: AppDeps): express.Express {
     }
     next();
   });
+
+  // Free read endpoints (SPEC.md §7, §8), registered before the paid route so
+  // the x402 middleware never sees them. The paid route itself is unchanged.
+  registerReadRoutes(app, deps);
 
   app.use(paymentMiddleware(routes, server));
 

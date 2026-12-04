@@ -24,6 +24,13 @@ export interface Fleet {
    * existed.
    */
   internalAccounts?: string[];
+  /**
+   * Shared HCS topics (SPEC.md §7). Optional so fleet files written before
+   * they existed still load; setup.ts creates the missing ones once.
+   */
+  decisionsTopicId?: string;
+  lineageTopicId?: string;
+  resolutionsTopicId?: string;
 }
 
 // <root>/data/fleet.json; root defaults to the repo root (this file lives in apps/api/src).
@@ -81,7 +88,14 @@ export async function readLatestSignal(
 
 function parseFleet(value: unknown): Fleet {
   if (typeof value !== "object" || value === null) throw new Error("fleet.json: expected an object");
-  const { signalsTopicId, agents, internalAccounts } = value as Record<string, unknown>;
+  const {
+    signalsTopicId,
+    agents,
+    internalAccounts,
+    decisionsTopicId,
+    lineageTopicId,
+    resolutionsTopicId,
+  } = value as Record<string, unknown>;
   if (typeof signalsTopicId !== "string") throw new Error("fleet.json: signalsTopicId must be a string");
   if (!Array.isArray(agents)) throw new Error("fleet.json: agents must be an array");
   if (
@@ -90,7 +104,7 @@ function parseFleet(value: unknown): Fleet {
   ) {
     throw new Error("fleet.json: internalAccounts must be an array of account id strings");
   }
-  return {
+  const fleet: Fleet = {
     signalsTopicId,
     // Older fleet files have no internalAccounts; they behave as an empty list.
     internalAccounts: internalAccounts === undefined ? [] : internalAccounts,
@@ -109,4 +123,15 @@ function parseFleet(value: unknown): Fleet {
       return { record: AgentRecord.parse(record), keys: keys as AgentKeys, ledgerTopicId };
     }),
   };
+  // Shared topics: absent in older files, kept as-is when present.
+  for (const [field, topicId] of [
+    ["decisionsTopicId", decisionsTopicId],
+    ["lineageTopicId", lineageTopicId],
+    ["resolutionsTopicId", resolutionsTopicId],
+  ] as const) {
+    if (topicId === undefined) continue;
+    if (typeof topicId !== "string") throw new Error(`fleet.json: ${field} must be a string`);
+    fleet[field] = topicId;
+  }
+  return fleet;
 }

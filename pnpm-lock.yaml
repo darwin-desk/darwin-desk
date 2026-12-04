@@ -194,6 +194,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@darwin/ens':
+        specifier: workspace:*
+        version: link:../../packages/ens
       '@darwin/hedera':
         specifier: workspace:*
         version: link:../../packages/hedera
@@ -237,6 +240,9 @@ importers:
       '@darwin/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      viem:
+        specifier: ^2.58.8
+        version: 2.58.8(typescript@7.0.2)(zod@4.6.7)
 
   apps/resolver:
     dependencies:

@@ -29,6 +29,7 @@ const app = createApp({
   fleet,
   hedera: createHederaClient(env),
   operatorId: env.operatorId,
+  mirrorUrl: env.mirrorUrl,
   facilitatorUrls,
   latestSignal: (agent) => readLatestSignal(root, agent, Signal.parse),
 });

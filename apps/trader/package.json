@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": "./src/index.ts",
+  "scripts": {
+    "start": "node --env-file=../../.env src/run.ts",
+    "once": "node --env-file=../../.env src/run.ts --once"
+  },
   "dependencies": {
     "@darwin/ens": "workspace:*",
     "@darwin/hedera": "workspace:*",

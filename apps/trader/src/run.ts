@@ -1,0 +1,315 @@
+// Local trader runner: persistent testnet account, ENS verification, signal
+// purchases, structured proposals, guardrails and HCS decision publication.
+
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createEnsPublicClient, readEnsEnv } from "@darwin/ens";
+import {
+  createAgentAccount,
+  createHederaClient,
+  createTopic,
+  publishJson,
+  readHederaEnv,
+  readTopicJson,
+} from "@darwin/hedera";
+import { createDarwin } from "@darwin/sdk";
+import { Resolution, type Resolution as ResolutionType } from "@darwin/shared";
+import type { Client } from "@hiero-ledger/sdk";
+import { createGuardrailState, type GuardrailConfig } from "./guardrails.ts";
+import {
+  betaFromHistory,
+  buildTradePrompt,
+  clampTradeProposal,
+  ruleBasedProposal,
+  TradeProposal,
+  type BetaState,
+  type CombinedSignalSummary,
+  type TradeProposal as TradeProposalType,
+  type WeightedSignal,
+} from "./policy.ts";
+import { runTraderCycle, type TraderCycleResult } from "./trader.ts";
+
+const MAX_POSITION_HBAR = 1;
+const CYCLE_INTERVAL_MS = 15 * 60_000;
+const GUARDRAILS: GuardrailConfig = {
+  maxPositionHbar: MAX_POSITION_HBAR,
+  dailyLossLimitHbar: 2,
+  minEdge: 0.2,
+  maxSlippageBps: 100,
+  approvalThresholdHbar: 0.5,
+  emergencyStop: false,
+};
+
+interface TraderKeys {
+  accountId: string;
+  privateKey: string;
+}
+
+interface TraderFleet {
+  decisionsTopicId?: string;
+  resolutionsTopicId?: string;
+  internalAccounts?: string[];
+  [key: string]: unknown;
+}
+
+type ResolutionOutcome = Pick<ResolutionType, "agent" | "correct" | "committed">;
+
+export function sellerBetasFromResolutions(resolutions: readonly ResolutionOutcome[]): Map<string, BetaState> {
+  const history = new Map<string, { wins: number; losses: number }>();
+  for (const resolution of resolutions) {
+    if (!resolution.committed) continue;
+    const current = history.get(resolution.agent) ?? { wins: 0, losses: 0 };
+    if (resolution.correct) current.wins += 1;
+    else current.losses += 1;
+    history.set(resolution.agent, current);
+  }
+  return new Map<string, BetaState>(
+    [...history].map(([agent, value]) => [agent, betaFromHistory(value.wins, value.losses)]),
+  );
+}
+
+export function createTradeProposer(
+  options: {
+    geminiApiKey?: string;
+    maxPositionHbar?: number;
+    fetchImpl?: typeof fetch;
+  } = {},
+): (combined: CombinedSignalSummary, signals: readonly WeightedSignal[]) => Promise<TradeProposalType> {
+  const maxPositionHbar = options.maxPositionHbar ?? MAX_POSITION_HBAR;
+  const apiKey = options.geminiApiKey?.trim();
+  if (!apiKey) return async (combined) => ruleBasedProposal(combined, maxPositionHbar);
+
+  const doFetch = options.fetchImpl ?? globalThis.fetch;
+  return async (combined, signals) => {
+    const model = "gemini-3.5-flash-lite";
+    const response = await doFetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: buildTradePrompt(combined, signals, maxPositionHbar) }] }],
+        generationConfig: { responseMimeType: "application/json", responseJsonSchema: TradeProposal.toJSONSchema() },
+      }),
+    });
+    const body = (await response.json()) as {
+      error?: { message: string };
+      candidates?: { content: { parts: { text: string }[] } }[];
+    };
+    if (!response.ok) throw new Error(`Gemini (${model}) HTTP ${response.status}: ${body.error?.message ?? "unknown error"}`);
+    const text = body.candidates?.[0]?.content.parts[0]?.text;
+    if (text === undefined) throw new Error(`Gemini (${model}) returned no candidate`);
+    return clampTradeProposal(JSON.parse(text), maxPositionHbar);
+  };
+}
+
+async function readTraderKeys(path: string): Promise<TraderKeys | null> {
+  let raw: string;
+  try {
+    raw = await readFile(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+  const value = JSON.parse(raw) as Record<string, unknown>;
+  if (typeof value.accountId !== "string" || typeof value.privateKey !== "string") {
+    throw new Error(`${path}: expected { accountId, privateKey }`);
+  }
+  return { accountId: value.accountId, privateKey: value.privateKey };
+}
+
+async function loadFleet(path: string): Promise<TraderFleet> {
+  const value = JSON.parse(await readFile(path, "utf8")) as unknown;
+  if (typeof value !== "object" || value === null) throw new Error("data/fleet.json: expected an object");
+  return value as TraderFleet;
+}
+
+async function saveFleet(path: string, fleet: TraderFleet): Promise<void> {
+  await writeFile(path, `${JSON.stringify(fleet, null, 2)}\n`, { mode: 0o600 });
+}
+
+async function readAllResolutions(mirrorUrl: string, topicId: string): Promise<ResolutionType[]> {
+  const resolutions: ResolutionType[] = [];
+  let afterSequence: number | undefined;
+  for (;;) {
+    const page = await readTopicJson(mirrorUrl, topicId, (value) => Resolution.parse(value), {
+      afterSequence,
+      limit: 100,
+    });
+    resolutions.push(...page.map((message) => message.value));
+    if (page.length < 100) return resolutions;
+    const last = page[page.length - 1];
+    if (!last || last.sequenceNumber === afterSequence) return resolutions;
+    afterSequence = last.sequenceNumber;
+  }
+}
+
+interface PurchaseSummary {
+  seller: string;
+  price: number;
+  txId: string | undefined;
+}
+
+function printCycleSummary(result: TraderCycleResult, purchases: PurchaseSummary[], noSwap: boolean): void {
+  console.log("cycle summary");
+  if (result.verifications.length === 0) console.log("agents verified 0");
+  for (const verification of result.verifications) {
+    console.log(
+      `${verification.profile.label} ${verification.check.status} ` +
+        `recomputed=${JSON.stringify(verification.check.recomputed)} claimed=${JSON.stringify(verification.check.claimed)}`,
+    );
+  }
+  if (purchases.length === 0) console.log("signals bought none");
+  for (const purchase of purchases) {
+    console.log(`signal bought ${purchase.seller} price=${purchase.price} HBAR txId=${purchase.txId ?? "none"}`);
+  }
+  console.log(`proposal ${result.proposal ? JSON.stringify(result.proposal) : "none"}`);
+  console.log(`guardrail ${result.guardrailVerdict ? JSON.stringify(result.guardrailVerdict) : "none"}`);
+  console.log(`swap ${result.swap?.txId ?? (noSwap ? "skipped (--no-swap)" : "none")}`);
+  console.log(`pending approval ${result.pendingApproval?.proposalId ?? "none"}`);
+  console.log(`decisions published ${result.decisions.length} (${result.decisions.map((decision) => decision.action).join(",") || "none"})`);
+}
+
+async function main(): Promise<void> {
+  const args = process.argv.slice(2);
+  if (args[0] === "--") args.shift();
+  const once = args.includes("--once");
+  const noSwap = args.includes("--no-swap");
+  const root = resolve(import.meta.dirname, "../../..");
+  const fleetPath = join(root, "data", "fleet.json");
+  const traderPath = join(root, "data", "trader.json");
+  const hederaEnv = readHederaEnv();
+  const ensEnv = readEnsEnv();
+  const setupClient = createHederaClient(hederaEnv);
+  let traderClient: Client | null = null;
+  let keepAlive = false;
+
+  try {
+    const fleet = await loadFleet(fleetPath);
+    let trader = await readTraderKeys(traderPath);
+    const created = trader === null;
+    if (trader === null) {
+      const account = await createAgentAccount(setupClient, 5);
+      trader = { accountId: account.accountId, privateKey: account.privateKey };
+      await mkdir(dirname(traderPath), { recursive: true });
+      await writeFile(traderPath, `${JSON.stringify(trader, null, 2)}\n`, { mode: 0o600 });
+      console.log(`created trader account ${trader.accountId}`);
+    }
+
+    if (fleet.internalAccounts !== undefined && !Array.isArray(fleet.internalAccounts)) {
+      throw new Error("data/fleet.json: internalAccounts must be an array");
+    }
+    fleet.internalAccounts ??= [];
+    if (!fleet.internalAccounts.includes(trader.accountId)) {
+      fleet.internalAccounts.push(trader.accountId);
+      await saveFleet(fleetPath, fleet);
+    }
+    if (created) {
+      console.log("restart the running API so the trader account is classified INTERNAL");
+    }
+
+    if (fleet.decisionsTopicId !== undefined && typeof fleet.decisionsTopicId !== "string") {
+      throw new Error("data/fleet.json: decisionsTopicId must be a string");
+    }
+    if (!fleet.decisionsTopicId) {
+      fleet.decisionsTopicId = await createTopic(setupClient, "darwin decisions");
+      await saveFleet(fleetPath, fleet);
+      console.log(`created decisions topic ${fleet.decisionsTopicId}`);
+    }
+    const decisionsTopicId = fleet.decisionsTopicId;
+    if (fleet.resolutionsTopicId !== undefined && typeof fleet.resolutionsTopicId !== "string") {
+      throw new Error("data/fleet.json: resolutionsTopicId must be a string");
+    }
+
+    const ensPublicClient = createEnsPublicClient(ensEnv.rpcUrl);
+    const tradingClient = createHederaClient({
+      operatorId: trader.accountId,
+      operatorKey: trader.privateKey,
+      mirrorUrl: hederaEnv.mirrorUrl,
+    });
+    traderClient = tradingClient;
+    const guardrailState = createGuardrailState();
+    const baseProposer = createTradeProposer({
+      geminiApiKey: process.env["GEMINI_API_KEY"],
+      maxPositionHbar: MAX_POSITION_HBAR,
+    });
+    const proposer = noSwap
+      ? async (combined: CombinedSignalSummary, signals: readonly WeightedSignal[]): Promise<TradeProposalType> => {
+          const proposal = await baseProposer(combined, signals);
+          if (proposal.action === "NO_TRADE") return proposal;
+          return clampTradeProposal({
+            action: "NO_TRADE",
+            direction: "HOLD",
+            amountHbar: 0,
+            confidence: proposal.confidence,
+            rationale: `NO_SWAP: --no-swap disabled executeTrade. ${proposal.rationale}`,
+          }, MAX_POSITION_HBAR);
+        }
+      : baseProposer;
+
+    const runCycle = async (): Promise<void> => {
+      const resolutionsTopicId = fleet.resolutionsTopicId || undefined;
+      const sellerBetas = resolutionsTopicId
+        ? sellerBetasFromResolutions(await readAllResolutions(hederaEnv.mirrorUrl, resolutionsTopicId))
+        : new Map<string, BetaState>();
+      const purchases: PurchaseSummary[] = [];
+      const result = await runTraderCycle({
+        ensPublicClient,
+        parentName: ensEnv.parentName,
+        mirrorUrl: hederaEnv.mirrorUrl,
+        resolutionsTopicId,
+        sellerBetas,
+        expectedMoveFraction: 0.05,
+        guardrails: GUARDRAILS,
+        guardrailState,
+        slippageBps: 100,
+        buySignal: async (label, options) => {
+          const endpoint = options.endpoint;
+          const bought = await createDarwin({
+            accountId: trader.accountId,
+            privateKey: trader.privateKey,
+            ...(endpoint ? { resolve: async () => endpoint } : {}),
+          }).buy(label, { maxPrice: options.maxPrice });
+          purchases.push({ seller: label, price: bought.price, txId: bought.txId });
+          return bought;
+        },
+        proposeTrade: proposer,
+        hederaClient: tradingClient,
+        operatorId: trader.accountId,
+        decisionsTopicId,
+        publishDecision: (decision) => publishJson(tradingClient, decisionsTopicId, decision),
+      });
+      printCycleSummary(result, purchases, noSwap);
+    };
+
+    if (once) {
+      await runCycle();
+      return;
+    }
+
+    keepAlive = true;
+    const safeCycle = async (): Promise<void> => {
+      try {
+        await runCycle();
+      } catch (error) {
+        console.error(`trader cycle failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    };
+    await safeCycle();
+    setInterval(() => void safeCycle(), CYCLE_INTERVAL_MS);
+  } finally {
+    if (!keepAlive) {
+      traderClient?.close();
+      setupClient.close();
+    }
+  }
+}
+
+const entry = process.argv[1];
+if (entry !== undefined && resolve(entry) === fileURLToPath(import.meta.url)) {
+  try {
+    await main();
+  } catch (error) {
+    console.error(`trader runner failed: ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
+  }
+}
