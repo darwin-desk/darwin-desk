@@ -1,0 +1,11 @@
+{
+  "name": "@darwin/spike-ens",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node spike.mjs"
+  },
+  "dependencies": {
+    "viem": "^2.47.0"
+  }
+}
