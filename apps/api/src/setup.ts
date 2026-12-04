@@ -86,6 +86,11 @@ if (fleet.resolutionsTopicId === undefined) {
   }
 }
 
+// ENS names must match the subnames published under the real parent (ens-sync).
+const ensParent = process.env.ENS_PARENT_NAME;
+if (!ensParent) throw new Error("Set ENS_PARENT_NAME");
+for (const agent of fleet.agents) agent.record.ensName = `${agent.record.name}.${ensParent}`;
+
 for (const spec of INITIAL_AGENTS) {
   if (findAgent(fleet, spec.name)) continue;
   const keys = await createAgentAccount(client, 2);
@@ -93,7 +98,7 @@ for (const spec of INITIAL_AGENTS) {
   fleet.agents.push({
     record: AgentRecord.parse({
       name: spec.name,
-      ensName: `${spec.name}.darwin.eth`,
+      ensName: `${spec.name}.${ensParent}`,
       role: spec.role,
       hederaAccountId: keys.accountId,
       status: "alive",
