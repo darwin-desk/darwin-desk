@@ -55,7 +55,15 @@ interface TraderFleet {
 
 type ResolutionOutcome = Pick<ResolutionType, "agent" | "correct" | "committed">;
 
-export function sellerBetasFromResolutions(resolutions: readonly ResolutionOutcome[]): Map<string, BetaState> {
+// Optimistic start for a verified seller with no resolved signals yet: under a
+// uniform prior the edge is zero, the trader never buys and so never learns.
+// One resolved miss brings it back to 50/50.
+export const EXPLORATION_PRIOR: BetaState = { alpha: 2, beta: 1 };
+
+export function sellerBetasFromResolutions(
+  resolutions: readonly ResolutionOutcome[],
+  knownAgents: readonly string[] = [],
+): Map<string, BetaState> {
   const history = new Map<string, { wins: number; losses: number }>();
   for (const resolution of resolutions) {
     if (!resolution.committed) continue;
@@ -64,8 +72,9 @@ export function sellerBetasFromResolutions(resolutions: readonly ResolutionOutco
     else current.losses += 1;
     history.set(resolution.agent, current);
   }
+  for (const agent of knownAgents) if (!history.has(agent)) history.set(agent, { wins: 0, losses: 0 });
   return new Map<string, BetaState>(
-    [...history].map(([agent, value]) => [agent, betaFromHistory(value.wins, value.losses)]),
+    [...history].map(([agent, value]) => [agent, betaFromHistory(value.wins, value.losses, EXPLORATION_PRIOR)]),
   );
 }
 
@@ -248,9 +257,13 @@ async function main(): Promise<void> {
 
     const runCycle = async (): Promise<void> => {
       const resolutionsTopicId = fleet.resolutionsTopicId || undefined;
-      const sellerBetas = resolutionsTopicId
-        ? sellerBetasFromResolutions(await readAllResolutions(hederaEnv.mirrorUrl, resolutionsTopicId))
-        : new Map<string, BetaState>();
+      const knownAgents = (Array.isArray(fleet.agents) ? fleet.agents : [])
+        .map((agent) => (agent as { record?: { name?: unknown } }).record?.name)
+        .filter((name): name is string => typeof name === "string");
+      const sellerBetas = sellerBetasFromResolutions(
+        resolutionsTopicId ? await readAllResolutions(hederaEnv.mirrorUrl, resolutionsTopicId) : [],
+        knownAgents,
+      );
       const purchases: PurchaseSummary[] = [];
       const result = await runTraderCycle({
         ensPublicClient,

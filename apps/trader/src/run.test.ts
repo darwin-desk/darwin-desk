@@ -13,10 +13,12 @@ test("sellerBetasFromResolutions counts wins and losses from committed resolutio
     { agent: "uncommitted", correct: true, committed: false },
   ]);
 
-  assert.deepEqual(betas.get("news"), { alpha: 3, beta: 2 });
-  assert.deepEqual(betas.get("flow"), { alpha: 1, beta: 2 });
+  assert.deepEqual(betas.get("news"), { alpha: 4, beta: 2 });
+  assert.deepEqual(betas.get("flow"), { alpha: 2, beta: 2 });
   assert.equal(betas.has("uncommitted"), false);
   assert.equal(sellerBetasFromResolutions([]).size, 0);
+  // Known sellers without history start from the exploration prior.
+  assert.deepEqual(sellerBetasFromResolutions([], ["control"]).get("control"), { alpha: 2, beta: 1 });
 });
 
 test("createTradeProposer uses ruleBasedProposal without a Gemini key and never fetches", async () => {
