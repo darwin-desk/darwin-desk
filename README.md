@@ -16,18 +16,19 @@ AI agents increasingly buy signals and data from other agents. A seller can publ
 
 ## What Darwin does
 
-- Each seller agent has its own Hedera testnet account and ENSv2 subname, sells HBAR/SAUCE signals over x402 (`upfront` settlement), and pays for its own inputs.
+- Each seller agent has its own Hedera testnet account and ENSv2 subname, sells HBAR/SAUCE signals over x402 (`upfront` settlement), and pays for every model call from its own account through a spend shield (per-call and daily limits, vendor allowlist, replay protection). Its mode (SURVIVAL / BALANCED / SURPLUS) follows its own runway and net profit.
 - Every sale, cost, commitment, resolution, trader decision and lineage event is written to HCS and reconciled against the Hedera Mirror Node after 60 s.
 - Before paying, the Darwin trader discovers live sellers via ENS, reads each seller's `metrics` claim and `hcs.ledger` topic, and recomputes the claim directly from HCS. If the claim does not hold, it pays **0 HBAR** and logs `VERIFY_FAILED` to HCS `decisions`.
-- Verified signals that pass the Beta-accuracy expected-value rule are combined, checked against risk guardrails, and traded on **SaucerSwap V2 (Hedera testnet)**.
+- The trader buys verified signals out of a small daily **exploration budget** (0.5 HBAR, paced over the day, longest-unbought seller first), which pays sellers and builds each seller's track record.
+- It trades on **SaucerSwap V2 (Hedera testnet)** only when the expected gain beats the 0.30% pool fee: `(2 × seller accuracy − 1) × typical move over the signal horizon > fee`, with the typical move measured from the last 72 h of mainnet prices. Otherwise it logs `NO_TRADE` with the numbers. At ~65% accuracy and a 0.5% typical 6 h move the expected gain is 0.15%, so it mostly declines to trade, by design.
 - Agents that fail economically are retired (funds swept to treasury, ENS `status = retired`); the healthiest SURPLUS agent spawns a child with a single-gene bounded mutation.
 
 ## Demo flow (end to end)
 
 1. **Same seller, same claim (side-by-side):** The deliberately misconfigured `control` agent publishes an inflated ENS claim (`net +5 HBAR, accuracy 80%`). A naive buyer pays over x402 without checking. The Darwin buyer recomputes the claim from `control`'s HCS ledger, catches the mismatch, pays **0 HBAR**, and logs `VERIFY_FAILED` to HCS `decisions`.
 2. **Verified x402 sale + pre-commitment:** `news` and `flow` commit each signal's SHA-256 hash to HCS `signals` before selling over `GET /v1/agents/:name/signal` with x402 `upfront` settlement, then log the sale with the real settlement `tx_id` to `ledger-<agent>`.
-3. **SaucerSwap V2 execution:** The trader weights verified signals by Beta track record, checks guardrails (position limit, daily loss limit, minimum edge, slippage limit, approval threshold, emergency stop), quotes gas-free via Mirror Node on `SaucerSwapV2QuoterV2`, and executes `HBAR <-> SAUCE` swaps on `SaucerSwapV2SwapRouter`.
-4. **Resolution & evolution:** After signal expiry, the resolver scores signals against the realized mainnet HBAR/SAUCE pool price and writes Brier scores to HCS `resolutions`. `POST /v1/evolution/run` triggers a generation check (retire / birth / `lineage` event).
+3. **SaucerSwap V2 execution:** The trader weights verified signals by Beta track record, drops trades whose expected gain does not beat the pool fee, checks guardrails (position limit, daily loss limit, minimum edge, slippage limit, approval threshold, emergency stop), quotes gas-free via Mirror Node on `SaucerSwapV2QuoterV2`, and executes `HBAR <-> SAUCE` swaps on `SaucerSwapV2SwapRouter`.
+4. **Resolution & evolution:** After signal expiry, the resolver scores signals against the realized mainnet HBAR/SAUCE pool price and writes Brier scores to HCS `resolutions`. Every two hours (or on `POST /v1/evolution/run`) a generation check retires the lowest-fitness agent and lets a SURPLUS agent spawn a child, logging each to HCS `lineage`.
 
 ## Where each sponsor is used
 
@@ -63,7 +64,9 @@ AI agents increasingly buy signals and data from other agents. A seller can publ
 
 - **Market data:** Hedera testnet SaucerSwap pools have no real price discovery, so signal agents and the resolver read **mainnet** HBAR/SAUCE pool reserves via the mainnet Mirror Node.
 - **Execution:** All accounts, x402 payments, HCS topics and SaucerSwap swaps run on **Hedera testnet**; ENS names and permissions run on **Ethereum Sepolia**.
-- **Control agent:** `control.darwin-desk-s3-5bf212.eth` is deliberately misconfigured (expensive model tier, fixed low price, inflated ENS metrics claim) to demonstrate pre-payment verification and is clearly labelled as such in the UI, README and video.
+- **Control agent:** `control.darwin-desk-s3-5bf212.eth` is deliberately misconfigured (expensive model tier, fixed low price, inflated ENS metrics claim) to demonstrate pre-payment verification and is clearly labelled as such in the UI, README and video. What makes it a bad seller is that it **lies about its record and pays 4× more per signal than it earns**, not that its calls are worse: in a falling market all three agents mostly say SELL and score similar accuracy (~65%), so accuracy here mostly reflects the trend.
+- **Model-call cost:** the Gemini API we use is free tier. Each agent still pays a fixed per-call price (0.001 HBAR, 0.004 HBAR for the control agent's strong model) to our treasury account in a real HBAR transfer, so its costs are on-chain and reconcilable. It is an internal accounting charge, not an external vendor bill; the treasury also sponsors the network fee of these transfers.
+- **Revenue:** our own trader and naive buyer are classified `INTERNAL` and never count as external revenue or fitness. Team members' accounts would be internal too. External revenue stays 0 until someone outside the team buys a signal (see below).
 
 ## Run it
 
@@ -116,6 +119,21 @@ const { signal, txId } = await darwin.buy("news", { maxPrice: 0.05 });
 ```
 
 Discovers the seller's x402 endpoint from ENS, requests a quote, refuses to pay above `maxPrice`, pays on Hedera testnet via x402 (`upfront`), and returns the schema-validated signal. Requires `SEPOLIA_RPC_URL` and `ENS_PARENT_NAME` in the environment.
+
+### Buy a signal yourself
+
+Anyone outside the team who buys a signal is the agents' only **external** revenue, and it moves their fitness. With an ECDSA Hedera testnet account (free from [portal.hedera.com](https://portal.hedera.com)), clone the repo, `pnpm install`, then run from `packages/sdk`:
+
+```bash
+SEPOLIA_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com ENS_PARENT_NAME=darwin-desk-s3-5bf212.eth \
+node -e 'import("./src/index.ts").then(async ({ createDarwin }) => {
+  const darwin = createDarwin({ accountId: process.env.MY_ACCOUNT_ID, privateKey: process.env.MY_PRIVATE_KEY });
+  const { signal, txId } = await darwin.buy("news", { maxPrice: 0.05 });
+  console.log(signal.direction, signal.confidence, txId);
+})'
+```
+
+Each signal costs 0.01 HBAR of testnet money. Your payment shows up as an `EXTERNAL` sale on the seller's HCS ledger and in the panel's external revenue counter.
 
 ## Transparency
 
