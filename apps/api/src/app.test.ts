@@ -96,14 +96,16 @@ test("signal route for an unknown agent is 404", async () => {
   });
 });
 
-test("POST /v1/evolution/run returns 503 when unconfigured and 200 when wired", async () => {
+test("POST /v1/evolution/run stays disabled without a token and is bearer-guarded with one", async () => {
+  // Neither the trigger nor the token is wired.
   await withApp(async (port) => {
     const res = await fetch(`http://127.0.0.1:${port}/v1/evolution/run`, { method: "POST" });
     assert.equal(res.status, 503);
   });
 
   let triggered = 0;
-  const app = createApp({
+  const runResult = { retirements: [], birth: null, lineageEvents: [] };
+  const base = {
     fleet,
     hedera: {} as unknown as Client,
     operatorId: "0.0.9000",
@@ -112,18 +114,67 @@ test("POST /v1/evolution/run returns 503 when unconfigured and 200 when wired", 
     latestSignal: async () => null,
     runEvolution: async () => {
       triggered += 1;
-      return { retirements: [], birth: null, lineageEvents: [] };
+      return runResult;
     },
-  });
-  const server = app.listen(0);
+  };
+
+  // The trigger is wired but no admin token is configured: still disabled.
+  const untokenedServer = createApp(base).listen(0);
+  await new Promise<void>((done) => untokenedServer.once("listening", done));
+  try {
+    const port = (untokenedServer.address() as { port: number }).port;
+    const res = await fetch(`http://127.0.0.1:${port}/v1/evolution/run`, { method: "POST" });
+    assert.equal(res.status, 503);
+    assert.deepEqual(await res.json(), { error: "evolution trigger disabled" });
+    assert.equal(triggered, 0);
+  } finally {
+    untokenedServer.close();
+  }
+
+  // With a token: missing, wrong or scheme-less credentials 401; the right
+  // bearer runs the trigger.
+  const server = createApp({ ...base, adminToken: "panel-secret" }).listen(0);
   await new Promise<void>((done) => server.once("listening", done));
   try {
     const port = (server.address() as { port: number }).port;
-    const res = await fetch(`http://127.0.0.1:${port}/v1/evolution/run`, { method: "POST" });
-    assert.equal(res.status, 200);
+    const missing = await fetch(`http://127.0.0.1:${port}/v1/evolution/run`, { method: "POST" });
+    assert.equal(missing.status, 401);
+    assert.deepEqual(await missing.json(), { error: "unauthorized" });
+
+    const wrong = await fetch(`http://127.0.0.1:${port}/v1/evolution/run`, {
+      method: "POST",
+      headers: { authorization: "Bearer not-the-secret" },
+    });
+    assert.equal(wrong.status, 401);
+    assert.deepEqual(await wrong.json(), { error: "unauthorized" });
+
+    const schemeless = await fetch(`http://127.0.0.1:${port}/v1/evolution/run`, {
+      method: "POST",
+      headers: { authorization: "panel-secret" },
+    });
+    assert.equal(schemeless.status, 401);
+    assert.deepEqual(await schemeless.json(), { error: "unauthorized" });
+
+    const right = await fetch(`http://127.0.0.1:${port}/v1/evolution/run`, {
+      method: "POST",
+      headers: { authorization: "Bearer panel-secret" },
+    });
+    assert.equal(right.status, 200);
     assert.equal(triggered, 1);
-    assert.deepEqual(await res.json(), { retirements: [], birth: null, lineageEvents: [] });
+    assert.deepEqual(await right.json(), runResult);
   } finally {
     server.close();
   }
+});
+
+test("GET /health answers ok with the alive agent count and the uptime", async () => {
+  await withApp(async (port) => {
+    const res = await fetch(`http://127.0.0.1:${port}/health`);
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { ok: boolean; agents: number; uptimeSeconds: number };
+    assert.equal(body.ok, true);
+    assert.equal(body.agents, 1);
+    assert.ok(Number.isInteger(body.uptimeSeconds));
+    assert.ok(body.uptimeSeconds >= 0);
+  });
 });

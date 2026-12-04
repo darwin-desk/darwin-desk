@@ -32,6 +32,7 @@ const app = createApp({
   mirrorUrl: env.mirrorUrl,
   facilitatorUrls,
   latestSignal: (agent) => readLatestSignal(root, agent, Signal.parse),
+  adminToken: process.env.DARWIN_ADMIN_TOKEN,
 });
 
 const port = Number(process.env.PORT ?? 4021);

@@ -39,8 +39,11 @@ function agent(name: string, accountId: string, ledgerTopicId: string, status: "
   };
 }
 
-function fleetOf(agents: FleetAgent[], topics: Partial<Pick<Fleet, "decisionsTopicId" | "lineageTopicId" | "resolutionsTopicId">> = {}): Fleet {
-  return { signalsTopicId: "0.0.1000", agents, ...topics };
+function fleetOf(
+  agents: FleetAgent[],
+  extras: Partial<Pick<Fleet, "decisionsTopicId" | "lineageTopicId" | "resolutionsTopicId" | "internalAccounts">> = {},
+): Fleet {
+  return { signalsTopicId: "0.0.1000", agents, ...extras };
 }
 
 const encode = (value: unknown): string => Buffer.from(JSON.stringify(value), "utf8").toString("base64");
@@ -52,6 +55,8 @@ interface FakeMirrorOptions {
   topics?: Record<string, unknown[]>;
   /** Topic ids whose reads answer HTTP 500 (a failing source). */
   failing?: string[];
+  /** Topic ids whose reads answer HTTP 404 (unknown to the mirror node). */
+  notFound?: string[];
 }
 
 function fakeMirror(options: FakeMirrorOptions, baseUrl: string) {
@@ -71,11 +76,18 @@ function fakeMirror(options: FakeMirrorOptions, baseUrl: string) {
     if (match) {
       const topicId = match[1]!;
       if (options.failing?.includes(topicId)) return { ok: false, status: 500, json: async () => ({}) };
+      if (options.notFound?.includes(topicId)) return { ok: false, status: 404, json: async () => ({}) };
       const values = options.topics?.[topicId] ?? [];
       const after = Number((url.searchParams.get("sequencenumber") ?? "gt:0").slice(3));
-      const messages = values
+      const listed = values
         .map((value, index) => ({ sequence_number: index + 1, consensus_timestamp: "1796340425.673344551", message: encode(value) }))
         .filter((message) => message.sequence_number > after);
+      // The stats hcsMessages counter asks for the newest message first.
+      let messages = listed;
+      if (url.searchParams.get("order") === "desc") {
+        const limit = Number(url.searchParams.get("limit") ?? "100");
+        messages = [...listed].sort((a, b) => b.sequence_number - a.sequence_number).slice(0, limit);
+      }
       return { ok: true, status: 200, json: async () => ({ messages }) };
     }
     return { ok: false, status: 404, json: async () => ({}) };
@@ -286,6 +298,105 @@ test("GET /v1/stats sums revenue over all agents and degrades failed sources to 
     assert.equal(body.retirements, null);
     assert.deepEqual(body.agents, { alive: 2, retired: 1 });
   });
+});
+
+test("GET /v1/stats counts distinct external payers, created accounts and topic messages", async () => {
+  const fleet = fleetOf([agent("news", "0.0.5001", "0.0.2000"), agent("flow", "0.0.5002", "0.0.2001")], {
+    internalAccounts: ["0.0.8001", "0.0.8002"],
+    decisionsTopicId: "0.0.3000",
+    resolutionsTopicId: "0.0.3002",
+    // Unknown to the mirror node: counted as 0 messages, not an error.
+    lineageTopicId: "0.0.3001",
+  });
+  const decisions = [decision("d1", "SKIP_SIGNAL"), decision("d2", "VERIFY_FAILED"), decision("d3", "SKIP_SIGNAL")];
+  await withReadApp(
+    {
+      fleet,
+      mirror: {
+        topics: {
+          // The signals topic is only read for its latest sequence number.
+          "0.0.1000": [{ n: 1 }, { n: 2 }, { n: 3 }],
+          "0.0.2000": [
+            // The same external payer twice, plus a second distinct one.
+            ledgerEvent({ intent_id: "req_1", counterparty: "0.0.4512", counterparty_type: "EXTERNAL" }),
+            ledgerEvent({ intent_id: "req_2", counterparty: "0.0.4512", counterparty_type: "EXTERNAL" }),
+            ledgerEvent({ intent_id: "req_3", counterparty: "0.0.4513", counterparty_type: "EXTERNAL" }),
+            // An internal account buying: already counted via internalAccounts.
+            ledgerEvent({ intent_id: "req_4", counterparty: "0.0.8001", counterparty_type: "INTERNAL", settled: 0.04 }),
+          ],
+          "0.0.2001": [
+            // 0.0.4512 paid both agents and is still one distinct payer.
+            ledgerEvent({ intent_id: "req_flow", agent: "flow.darwin.eth", counterparty: "0.0.4512", counterparty_type: "EXTERNAL" }),
+            // The operator is an INTERNAL payer but never one of our accounts.
+            ledgerEvent({ intent_id: "req_op", agent: "flow.darwin.eth", counterparty: "0.0.9000", counterparty_type: "INTERNAL", settled: 0.04 }),
+          ],
+          "0.0.3000": decisions,
+          "0.0.3002": [{ hash: "aa" }, { hash: "bb" }],
+        },
+        notFound: ["0.0.3001"],
+      },
+    },
+    async (port, http) => {
+      const res = await http(`http://127.0.0.1:${port}/v1/stats`);
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as {
+        sales: number | null;
+        internalRevenue: number | null;
+        externalCounterparties: number | null;
+        accountsCreated: number | null;
+        hcsMessages: number | null;
+      };
+      // The extended ledger pass still feeds the revenue counters.
+      assert.equal(body.sales, 6);
+      assert.equal(body.internalRevenue, 0.08);
+      // 0.0.4512 (three payments) and 0.0.4513.
+      assert.equal(body.externalCounterparties, 2);
+      // Agents 0.0.5001/0.0.5002, internalAccounts 0.0.8001/0.0.8002; the
+      // payer 0.0.8001 is deduplicated and the operator 0.0.9000 excluded.
+      assert.equal(body.accountsCreated, 4);
+      // 3 signals + 4 + 2 ledger + 3 decisions + 2 resolutions + 0 (404 lineage).
+      assert.equal(body.hcsMessages, 14);
+    },
+  );
+});
+
+test("GET /v1/stats nulls the new counters when their sources fail", async () => {
+  const fleet = fleetOf([agent("news", "0.0.5001", "0.0.2000")], { decisionsTopicId: "0.0.3000" });
+  await withReadApp(
+    {
+      fleet,
+      mirror: {
+        topics: { "0.0.3000": [decision("d1", "SKIP_SIGNAL")] },
+        // The ledger and the signals topic both fail.
+        failing: ["0.0.2000", "0.0.1000"],
+      },
+    },
+    async (port, http) => {
+      const res = await http(`http://127.0.0.1:${port}/v1/stats`);
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as {
+        sales: number | null;
+        externalRevenue: number | null;
+        internalRevenue: number | null;
+        externalCounterparties: number | null;
+        accountsCreated: number | null;
+        verifyFailed: number | null;
+        hcsMessages: number | null;
+        agents: { alive: number; retired: number };
+      };
+      // The ledger source failed: every ledger-derived counter is null.
+      assert.equal(body.sales, null);
+      assert.equal(body.externalRevenue, null);
+      assert.equal(body.internalRevenue, null);
+      assert.equal(body.externalCounterparties, null);
+      assert.equal(body.accountsCreated, null);
+      // A failed topic read nulls the whole message sum, not a partial one.
+      assert.equal(body.hcsMessages, null);
+      // Independent sources still render.
+      assert.equal(body.verifyFailed, 0);
+      assert.deepEqual(body.agents, { alive: 1, retired: 0 });
+    },
+  );
 });
 
 test("GET /v1/ens/profile requires the name and the ENS env", async () => {
