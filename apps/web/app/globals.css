@@ -1,0 +1,104 @@
+:root {
+  color-scheme: light dark;
+  --fg: light-dark(#1a1a1a, #ececec);
+  --muted: light-dark(#666, #9a9a9a);
+  --line: light-dark(#e2e2e2, #333);
+  --card: light-dark(#fafafa, #1c1c1c);
+  --good: light-dark(#1a7f37, #4ac26b);
+  --bad: light-dark(#cf222e, #ff7b72);
+  font-family: system-ui, sans-serif;
+  color: var(--fg);
+  background: light-dark(#fff, #121212);
+}
+
+main {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 2rem 1.5rem 4rem;
+}
+
+section {
+  margin-top: 2.5rem;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0 0 0.5rem;
+}
+
+a {
+  color: inherit;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.good {
+  color: var(--good);
+}
+
+.bad {
+  color: var(--bad);
+}
+
+.mono,
+code {
+  font-family: ui-monospace, monospace;
+  font-size: 0.9em;
+}
+
+.scene {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 1rem;
+}
+
+.buyer {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 1rem 1.25rem;
+  background: var(--card);
+}
+
+.buyer dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.5rem 1rem;
+  margin: 0;
+}
+
+.buyer dt {
+  color: var(--muted);
+}
+
+.buyer dd {
+  margin: 0;
+}
+
+.badge {
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  padding: 0 0.35rem;
+  font-size: 0.85em;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 0.45rem 0.6rem;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+th {
+  font-weight: 600;
+  color: var(--muted);
+}
