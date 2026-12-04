@@ -1,5 +1,6 @@
-// Trader signal purchase rule (Beta accuracy per seller), track-record weighted
-// signal combination, and structured LLM trade proposal clamping (SPEC.md §4.2 steps 4-5).
+// Trader exploration budget and fee-aware trade gain, Beta accuracy per seller,
+// track-record weighted signal combination, and structured LLM trade proposal
+// clamping (SPEC.md §4.2 steps 4-5).
 
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -30,55 +31,40 @@ export function betaFromHistory(wins: number, losses: number, prior: BetaState =
   return { alpha: prior.alpha + wins, beta: prior.beta + losses };
 }
 
-// Expected economic value of a signal above a 50/50 coin flip.
-export function expectedSignalContribution(
-  accuracy: number,
-  positionHbar: number,
-  expectedMoveFraction: number,
-): { edge: number; expectedValueHbar: number } {
-  const edge = Math.max(0, 2 * accuracy - 1);
-  const expectedValueHbar = edge * Math.max(0, positionHbar) * Math.max(0, expectedMoveFraction);
-  return { edge, expectedValueHbar };
+// Signal purchases are exploration: they pay sellers and build each seller's track
+// record, within a daily budget spread over the day. Whether to trade on what was
+// bought is a separate, fee-aware decision (netExpectedGain).
+export interface ExplorationBudget {
+  dailyHbar: number;
+  day: string; // UTC "YYYY-MM-DD" of spentHbar
+  spentHbar: number;
+  lastBoughtMs: ReadonlyMap<string, number>; // seller -> last purchase time
 }
 
-export interface BuyRuleInput {
-  beta: BetaState;
-  priceHbar: number;
-  positionHbar: number;
-  /** Expected fractional price move over the trade horizon (e.g. 0.05 for 5%). */
-  expectedMoveFraction: number;
+export function createExplorationBudget(dailyHbar: number, now: Date): ExplorationBudget {
+  return { dailyHbar, day: now.toISOString().slice(0, 10), spentHbar: 0, lastBoughtMs: new Map() };
 }
 
-export interface BuyRuleDecision {
-  buy: boolean;
-  accuracy: number;
-  edge: number;
-  expectedValueHbar: number;
-  priceHbar: number;
-  reason: string;
+// Spend so far may reach the elapsed share of the day (at least one hour's share),
+// so purchases spread out instead of using the whole budget at midnight.
+export function canExplore(budget: ExplorationBudget, priceHbar: number, now: Date): boolean {
+  const day = now.toISOString().slice(0, 10);
+  const spent = day === budget.day ? budget.spentHbar : 0;
+  const elapsed = (now.getTime() - Date.parse(`${day}T00:00:00Z`)) / 86_400_000;
+  return spent + priceHbar <= budget.dailyHbar * Math.max(elapsed, 1 / 24);
 }
 
-export function shouldBuySignal(input: BuyRuleInput): BuyRuleDecision {
-  const accuracy = betaAccuracy(input.beta);
-  const { edge, expectedValueHbar } = expectedSignalContribution(
-    accuracy,
-    input.positionHbar,
-    input.expectedMoveFraction,
-  );
-  if (!(input.priceHbar >= 0)) {
-    throw new Error(`invalid signal price: ${input.priceHbar}`);
-  }
-  const buy = expectedValueHbar > input.priceHbar;
-  return {
-    buy,
-    accuracy,
-    edge,
-    expectedValueHbar,
-    priceHbar: input.priceHbar,
-    reason: buy
-      ? `expected contribution ${expectedValueHbar.toFixed(4)} HBAR exceeds price ${input.priceHbar} HBAR`
-      : `expected contribution ${expectedValueHbar.toFixed(4)} HBAR does not exceed price ${input.priceHbar} HBAR`,
-  };
+export function recordExploration(budget: ExplorationBudget, seller: string, priceHbar: number, now: Date): ExplorationBudget {
+  const day = now.toISOString().slice(0, 10);
+  const lastBoughtMs = new Map(budget.lastBoughtMs);
+  lastBoughtMs.set(seller, now.getTime());
+  return { ...budget, day, spentHbar: (day === budget.day ? budget.spentHbar : 0) + priceHbar, lastBoughtMs };
+}
+
+// Expected gain per HBAR traded on a direction that is right with probability
+// `accuracy`, over a typical move of `expectedMove`, after the pool fee.
+export function netExpectedGain(accuracy: number, expectedMove: number, feeFraction: number): number {
+  return Math.max(0, 2 * accuracy - 1) * expectedMove - feeFraction;
 }
 
 export interface WeightedSignal {

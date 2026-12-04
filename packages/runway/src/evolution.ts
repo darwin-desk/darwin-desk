@@ -117,7 +117,7 @@ export function mutateGenome(
       next.targetMargin = stepBounded(parent.targetMargin, 0.05, 0.05, 0.6, up, 2);
       break;
     case "horizonMinutes":
-      next.horizonMinutes = Math.round(stepBounded(parent.horizonMinutes, 5, 5, 60, up, 0));
+      next.horizonMinutes = Math.round(stepBounded(parent.horizonMinutes, 60, 60, 720, up, 0));
       break;
     case "confidenceThreshold":
       next.confidenceThreshold = stepBounded(parent.confidenceThreshold, 0.05, 0.4, 0.9, up, 2);

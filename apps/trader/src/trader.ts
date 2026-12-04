@@ -1,7 +1,8 @@
 // End-to-end Darwin Desk trader cycle (SPEC.md §4.2 steps 1-7):
 // 1-3. Discover live agents via ENS and verify each claim against HCS (VERIFY_FAILED -> 0 HBAR paid)
-// 4.   Apply Beta accuracy buy rule per verified seller (BUY_SIGNAL or SKIP_SIGNAL)
-// 5.   Combine bought signals by track record and obtain clamped trade proposal
+// 4.   Buy verified sellers' signals within the daily exploration budget (BUY_SIGNAL or SKIP_SIGNAL)
+// 5.   Combine bought signals by track record, obtain a clamped trade proposal, and
+//      drop it (NO_TRADE) unless its expected gain beats the pool fee
 // 6.   Check guardrails (position, daily loss, min edge, slippage, panel approval threshold, emergency stop)
 // 7.   Quote then execute on SaucerSwap testnet and publish TraderDecision to HCS `decisions`
 
@@ -18,13 +19,17 @@ import {
   type GuardrailVerdict,
 } from "./guardrails.ts";
 import {
+  betaAccuracy,
+  canExplore,
   combineSignals,
+  netExpectedGain,
   rationaleHash,
+  recordExploration,
   ruleBasedProposal,
-  shouldBuySignal,
   UNIFORM_BETA,
   type BetaState,
   type CombinedSignalSummary,
+  type ExplorationBudget,
   type TradeProposal,
   type WeightedSignal,
 } from "./policy.ts";
@@ -55,7 +60,11 @@ export interface TraderCycleOptions {
 
   /** Seller Beta track-record states keyed by agent label or ENS name. */
   sellerBetas: ReadonlyMap<string, BetaState>;
-  expectedMoveFraction: number;
+  exploration: ExplorationBudget;
+  /** Typical absolute SAUCE/HBAR move (fraction) over a horizon, from market history. */
+  expectedMoveFor: (horizonMinutes: number) => Promise<number>;
+  /** SaucerSwap pool fee paid on a swap, as a fraction (0.003 for the 0.30% pool). */
+  feeFraction: number;
   guardrails: GuardrailConfig;
   guardrailState: GuardrailState;
   slippageBps: number;
@@ -88,6 +97,7 @@ export interface TraderCycleResult {
   pendingApproval: PendingApproval | null;
   swap: SwapExecutionResult | null;
   decisions: TraderDecisionType[];
+  exploration: ExplorationBudget;
 }
 
 export async function runTraderCycle(options: TraderCycleOptions): Promise<TraderCycleResult> {
@@ -128,18 +138,30 @@ export async function runTraderCycle(options: TraderCycleOptions): Promise<Trade
     if (!v.verified && v.decision) decisions.push(v.decision);
   }
 
-  // Step 4: Beta buy rule per verified seller.
+  // Step 4: exploration purchases, longest-unbought verified seller first.
+  let exploration = options.exploration;
   const boughtSignals: WeightedSignal[] = [];
-  for (const v of verifications) {
-    if (!v.verified) continue;
+  const verified = verifications
+    .filter((v) => v.verified)
+    .sort(
+      (a, b) =>
+        (exploration.lastBoughtMs.get(a.profile.ensName) ?? 0) - (exploration.lastBoughtMs.get(b.profile.ensName) ?? 0),
+    );
+  for (const v of verified) {
     const price = v.profile.price;
-    if (price === null) {
+    const skipReason =
+      price === null
+        ? "missing ENS price record"
+        : canExplore(exploration, price, now())
+          ? null
+          : `exploration budget: ${exploration.spentHbar} of ${exploration.dailyHbar} HBAR/day used, paced over the day`;
+    if (price === null || skipReason !== null) {
       await emitDecision({
         id: `skip_${Date.now()}_${randomUUID().slice(0, 8)}`,
         ts: now().toISOString(),
         action: "SKIP_SIGNAL",
         seller: v.profile.ensName,
-        rationaleHash: rationaleHash("missing ENS price record"),
+        rationaleHash: rationaleHash(skipReason ?? "missing ENS price record"),
         signalsUsed: [],
         claimCheck: v.check,
         txId: null,
@@ -148,36 +170,13 @@ export async function runTraderCycle(options: TraderCycleOptions): Promise<Trade
     }
 
     const beta = options.sellerBetas.get(v.profile.label) ?? options.sellerBetas.get(v.profile.ensName) ?? UNIFORM_BETA;
-    const rule = shouldBuySignal({
-      beta,
-      priceHbar: price,
-      positionHbar: options.guardrails.maxPositionHbar,
-      expectedMoveFraction: options.expectedMoveFraction,
-    });
-
-    if (!rule.buy) {
-      await emitDecision({
-        id: `skip_${Date.now()}_${randomUUID().slice(0, 8)}`,
-        ts: now().toISOString(),
-        action: "SKIP_SIGNAL",
-        seller: v.profile.ensName,
-        rationaleHash: rationaleHash(rule.reason),
-        signalsUsed: [],
-        claimCheck: v.check,
-        txId: null,
-      });
-      continue;
-    }
-
-    const bought = await options.buySignal(v.profile.label, {
-      maxPrice: Math.max(price, rule.expectedValueHbar),
-      endpoint: v.profile.endpoint,
-    });
+    const bought = await options.buySignal(v.profile.label, { maxPrice: price, endpoint: v.profile.endpoint });
+    exploration = recordExploration(exploration, v.profile.ensName, bought.price, now());
     boughtSignals.push({
       seller: v.profile.ensName,
       signal: bought.signal,
       commitment: bought.commitment,
-      accuracy: rule.accuracy,
+      accuracy: betaAccuracy(beta),
     });
 
     await emitDecision({
@@ -185,7 +184,7 @@ export async function runTraderCycle(options: TraderCycleOptions): Promise<Trade
       ts: now().toISOString(),
       action: "BUY_SIGNAL",
       seller: v.profile.ensName,
-      rationaleHash: rationaleHash(rule.reason),
+      rationaleHash: rationaleHash(`exploration purchase at ${bought.price} HBAR`),
       signalsUsed: [bought.commitment],
       claimCheck: v.check,
       txId: bought.txId ?? null,
@@ -202,7 +201,7 @@ export async function runTraderCycle(options: TraderCycleOptions): Promise<Trade
       ts: now().toISOString(),
       action: "NO_TRADE",
       seller: null,
-      rationaleHash: rationaleHash("no verified signals met the Beta purchase rule"),
+      rationaleHash: rationaleHash("no verified signal bought this cycle"),
       signalsUsed: [],
       claimCheck: null,
       txId: null,
@@ -216,6 +215,7 @@ export async function runTraderCycle(options: TraderCycleOptions): Promise<Trade
       pendingApproval: null,
       swap: null,
       decisions,
+      exploration,
     };
   }
 
@@ -244,6 +244,43 @@ export async function runTraderCycle(options: TraderCycleOptions): Promise<Trade
       pendingApproval: null,
       swap: null,
       decisions,
+      exploration,
+    };
+  }
+
+  // Fee check: the sellers behind the trade's direction must expect to beat the pool fee
+  // over the signals' horizon (median), or the trade loses money on average.
+  const backing = boughtSignals.filter((s) => s.signal.direction === combined.direction);
+  const accuracy = backing.length > 0 ? backing.reduce((sum, s) => sum + s.accuracy, 0) / backing.length : 0.5;
+  const horizons = boughtSignals.map((s) => s.signal.horizonMinutes).sort((a, b) => a - b);
+  const horizonMinutes = horizons[Math.floor(horizons.length / 2)]!;
+  const expectedMove = await options.expectedMoveFor(horizonMinutes);
+  const gain = netExpectedGain(accuracy, expectedMove, options.feeFraction);
+  if (gain <= 0) {
+    const pct = (n: number) => `${(n * 100).toFixed(2)}%`;
+    await emitDecision({
+      id: `notrade_${Date.now()}_${randomUUID().slice(0, 8)}`,
+      ts: now().toISOString(),
+      action: "NO_TRADE",
+      seller: null,
+      rationaleHash: rationaleHash(
+        `${proposal.rationale} [FEE: accuracy ${pct(accuracy)} on a typical ${horizonMinutes} min move of ` +
+          `${pct(expectedMove)} expects ${pct(gain + options.feeFraction)}, below the ${pct(options.feeFraction)} pool fee]`,
+      ),
+      signalsUsed,
+      claimCheck: null,
+      txId: null,
+    });
+    return {
+      verifications,
+      boughtSignals,
+      combined,
+      proposal,
+      guardrailVerdict: null,
+      pendingApproval: null,
+      swap: null,
+      decisions,
+      exploration,
     };
   }
 
@@ -282,6 +319,7 @@ export async function runTraderCycle(options: TraderCycleOptions): Promise<Trade
         pendingApproval: null,
         swap: null,
         decisions,
+        exploration,
       };
     }
     quote = quoted.quote;
@@ -326,6 +364,7 @@ export async function runTraderCycle(options: TraderCycleOptions): Promise<Trade
       pendingApproval,
       swap: null,
       decisions,
+      exploration,
     };
   }
 
@@ -349,6 +388,7 @@ export async function runTraderCycle(options: TraderCycleOptions): Promise<Trade
       pendingApproval: null,
       swap: null,
       decisions,
+      exploration,
     };
   }
 
@@ -387,5 +427,6 @@ export async function runTraderCycle(options: TraderCycleOptions): Promise<Trade
     pendingApproval: null,
     swap,
     decisions,
+    exploration,
   };
 }
