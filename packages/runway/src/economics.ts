@@ -151,13 +151,24 @@ export interface RevenueSummary {
 // PAID_NOT_DELIVERED still counts, because the payment did settle.
 const UNCOUNTED: ReadonlySet<Reconciliation> = new Set<Reconciliation>(["BLOCKED", "REPLAY", "MISMATCH"]);
 
+// Collapse append-only HCS ledger events to the latest record per intent_id:
+// reconciliation re-publishes a sale or cost with its new state, so each intent
+// counts once, in its latest state.
+export function latestByIntent(events: readonly LedgerEvent[]): LedgerEvent[] {
+  const map = new Map<string, LedgerEvent>();
+  for (const event of events) {
+    map.set(event.intent_id, event);
+  }
+  return [...map.values()];
+}
+
 export function summarize(events: LedgerEvent[]): RevenueSummary {
   // Tinybar-safe sums: accumulate integer tinybars, convert back at the end.
   const revenueTiny: Record<CounterpartyType, number> = { EXTERNAL: 0, RECIPROCAL: 0, INTERNAL: 0 };
   let costsTiny = 0;
   let reciprocalCostsTiny = 0;
   let sales = 0;
-  for (const event of events) {
+  for (const event of latestByIntent(events)) {
     if (UNCOUNTED.has(event.reconciliation)) continue;
     const settledTiny = Math.round(event.settled / TINYBAR);
     if (event.direction === "INBOUND_SALE") {

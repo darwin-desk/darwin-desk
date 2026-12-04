@@ -3,6 +3,7 @@
 
 import { resolve } from "node:path";
 import { createHederaClient, readHederaEnv } from "@darwin/hedera";
+import { RECONCILE_DELAY_MS, reconcileAgentLedger } from "@darwin/runway";
 import { Signal } from "@darwin/shared";
 import { createApp } from "./app.ts";
 import { createEvolutionRunner } from "./evolution.ts";
@@ -50,6 +51,32 @@ const app = createApp({
   adminToken: process.env.DARWIN_ADMIN_TOKEN,
   runEvolution,
 });
+
+// SPEC.md §5 reconciliation: this process writes every sale to the ledgers, so it also
+// settles them against the mirror node. fleet.agents is re-read each cycle so agents
+// born through evolution are covered; the next cycle starts only after this one ends.
+const reconcileFleet = async (): Promise<void> => {
+  for (const agent of fleet.agents) {
+    try {
+      const result = await reconcileAgentLedger({
+        agentAccountId: agent.keys.accountId,
+        ledgerTopicId: agent.ledgerTopicId,
+        mirrorUrl: env.mirrorUrl,
+        hederaClient: hedera,
+      });
+      if (result.updated.length > 0) {
+        console.log(
+          `[reconcile ${agent.record.name}] ${result.matched} MATCH, ${result.mismatched} MISMATCH, ` +
+            `${result.unverified} UNVERIFIED of ${result.checked} due`,
+        );
+      }
+    } catch (error) {
+      console.error(`[reconcile ${agent.record.name}]`, error instanceof Error ? error.message : error);
+    }
+  }
+  setTimeout(() => void reconcileFleet(), RECONCILE_DELAY_MS);
+};
+void reconcileFleet();
 
 const port = Number(process.env.PORT ?? 4021);
 app.listen(port, () => {

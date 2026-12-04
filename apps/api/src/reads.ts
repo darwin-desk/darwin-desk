@@ -5,7 +5,7 @@
 
 import type express from "express";
 import { readTopicJson } from "@darwin/hedera";
-import { runwayCalls, summarize } from "@darwin/runway";
+import { latestByIntent, runwayCalls, summarize } from "@darwin/runway";
 import { createEnsPublicClient, readEnsEnv, verifyAgentByLabel } from "@darwin/ens";
 import {
   LedgerEvent,
@@ -169,7 +169,7 @@ export function registerReadRoutes(app: express.Express, deps: ReadDeps): void {
         readAllTopicValues<LedgerEventType>(mirrorUrl, agent.ledgerTopicId, LedgerEvent.parse),
       ]);
       const summary = summarize(events);
-      const countedCosts = events.filter(
+      const countedCosts = latestByIntent(events).filter(
         (event) => event.direction === "OUTBOUND_COST" && !UNCOUNTED.has(event.reconciliation),
       ).length;
       // Average cost per counted outbound call; with no calls yet there is no

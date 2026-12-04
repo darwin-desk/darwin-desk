@@ -5,6 +5,7 @@
 
 import { getTransaction, hbarReceivedBy, publishJson, readTopicJson, type MirrorTransaction } from "@darwin/hedera";
 import { LedgerEvent, type LedgerEvent as LedgerEventType, type Reconciliation } from "@darwin/shared";
+import { latestByIntent } from "./economics.ts";
 import { reconcile, shouldFailClosed, type MirrorObservation } from "./reconcile.ts";
 import { setFailClosed, type ShieldState } from "./shield.ts";
 
@@ -18,15 +19,6 @@ const DUE_STATES: ReadonlySet<Reconciliation> = new Set<Reconciliation>([
   "COST_OVERRUN",
   "UNVERIFIED",
 ]);
-
-// Collapse append-only HCS ledger events to the latest record per intent_id.
-export function latestByIntent(events: readonly LedgerEventType[]): LedgerEventType[] {
-  const map = new Map<string, LedgerEventType>();
-  for (const event of events) {
-    map.set(event.intent_id, event);
-  }
-  return [...map.values()];
-}
 
 export function isDueForReconciliation(
   event: LedgerEventType,
