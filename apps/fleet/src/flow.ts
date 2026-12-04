@@ -4,6 +4,7 @@
 
 import { MAINNET_MIRROR, SAUCE_WHBAR_POOL, type PricePoint } from "@darwin/hedera";
 import { PAIR, type Genome } from "@darwin/shared";
+import { SCORING_RULE } from "./signal.ts";
 
 export const SAUCE_TOKEN_MAINNET = "0.0.731861";
 export const WHBAR_TOKEN_MAINNET = "0.0.1456986";
@@ -135,6 +136,7 @@ Recent mainnet SAUCE/WHBAR pool (${SAUCE_WHBAR_POOL}) transfer flow (${flow.txCo
 - Largest single WHBAR pool transfer: ${flow.largestWhbarTransfer.toFixed(2)} HBAR
 
 Give one signal for HBAR against SAUCE: BUY (HBAR will rise vs SAUCE), SELL (fall) or HOLD.
+${SCORING_RULE}
 confidence is your probability of being right (0-1). horizonMinutes is how long the signal holds, at most ${genome.horizonMinutes}.
 Keep the rationale to one or two sentences based only on the reserve prices and pool flow above.`;
 }

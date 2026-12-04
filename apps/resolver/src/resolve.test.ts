@@ -1,13 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { Resolution, Signal, SignalCommitment } from "@darwin/shared";
+import { HOLD_BAND, Resolution, Signal, SignalCommitment, brierScore, isCorrect } from "@darwin/shared";
 import {
-  HOLD_BAND,
-  brierScore,
   buildResolution,
   expiresAt,
-  isCorrect,
   isDue,
   isPreCommitted,
   signalHash,

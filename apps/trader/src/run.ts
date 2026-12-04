@@ -14,7 +14,7 @@ import {
   readTopicJson,
 } from "@darwin/hedera";
 import { createDarwin } from "@darwin/sdk";
-import { Resolution, type Resolution as ResolutionType } from "@darwin/shared";
+import { Resolution, isCorrect, type Resolution as ResolutionType } from "@darwin/shared";
 import type { Client } from "@hiero-ledger/sdk";
 import { createGuardrailState, type GuardrailConfig } from "./guardrails.ts";
 import {
@@ -54,7 +54,7 @@ interface TraderFleet {
   [key: string]: unknown;
 }
 
-type ResolutionOutcome = Pick<ResolutionType, "agent" | "correct" | "committed">;
+type ResolutionOutcome = Pick<ResolutionType, "agent" | "direction" | "change" | "committed">;
 
 // Optimistic start for a verified seller with no resolved signals yet: under a
 // uniform prior the edge is zero, the trader never buys and so never learns.
@@ -69,7 +69,8 @@ export function sellerBetasFromResolutions(
   for (const resolution of resolutions) {
     if (!resolution.committed) continue;
     const current = history.get(resolution.agent) ?? { wins: 0, losses: 0 };
-    if (resolution.correct) current.wins += 1;
+    // Re-scored from the recorded move, like the claim verifier (packages/shared scoring.ts).
+    if (isCorrect(resolution.direction, resolution.change)) current.wins += 1;
     else current.losses += 1;
     history.set(resolution.agent, current);
   }

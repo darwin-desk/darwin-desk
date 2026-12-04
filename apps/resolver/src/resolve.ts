@@ -5,16 +5,12 @@
 import { createHash } from "node:crypto";
 import {
   Resolution,
+  brierScore,
+  isCorrect,
   type Resolution as ResolutionType,
   type Signal,
   type SignalCommitment,
-  type SignalDirection,
 } from "@darwin/shared";
-
-// |change| within the band counts as "no move": HOLD is correct inside it,
-// BUY and SELL need a move beyond it.
-// 0.2 %: hourly moves on the SaucerSwap V1 pool are often a few tenths of a percent.
-export const HOLD_BAND = 0.002;
 
 // Must match signalHash in apps/fleet/src/signal.ts and apps/api/src/pricing.ts:
 // the resolver recomputes the hash the fleet committed to the signals topic.
@@ -28,17 +24,6 @@ export function expiresAt(signal: Signal): Date {
 
 export function isDue(signal: Signal, now: Date): boolean {
   return now.getTime() >= expiresAt(signal).getTime();
-}
-
-// Higher SAUCE per HBAR means a stronger HBAR, as in the fleet's prompt.
-export function isCorrect(direction: SignalDirection, change: number): boolean {
-  if (direction === "BUY") return change > HOLD_BAND;
-  if (direction === "SELL") return change < -HOLD_BAND;
-  return Math.abs(change) <= HOLD_BAND;
-}
-
-export function brierScore(confidence: number, correct: boolean): number {
-  return (confidence - (correct ? 1 : 0)) ** 2;
 }
 
 export function buildResolution(input: {

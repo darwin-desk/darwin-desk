@@ -67,6 +67,6 @@ test("ruleSignal reads momentum with a no-move band", () => {
   const point = (saucePerHbar: number) => ({ ts: "2026-12-04T00:00:00.000Z", block: 1, saucePerHbar, hbarPerSauce: 1 / saucePerHbar });
   assert.equal(ruleSignal([point(6.5), point(6.6)], genome).direction, "BUY");
   assert.equal(ruleSignal([point(6.6), point(6.5)], genome).direction, "SELL");
-  assert.equal(ruleSignal([point(6.5), point(6.51)], genome).direction, "HOLD");
+  assert.equal(ruleSignal([point(6.5), point(6.5001)], genome).direction, "HOLD");
   assert.throws(() => ruleSignal([], genome));
 });

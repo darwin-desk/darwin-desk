@@ -9,7 +9,9 @@ import {
   Claim,
   ClaimCheck,
   LedgerEvent,
+  SignalDirection,
   TraderDecision,
+  isCorrect,
   type Claim as ClaimType,
   type ClaimCheck as ClaimCheckType,
   type LedgerEvent as LedgerEventType,
@@ -35,6 +37,8 @@ const UNCOUNTED: ReadonlySet<Reconciliation> = new Set<Reconciliation>(["BLOCKED
 
 export interface ResolutionSample {
   agent?: string;
+  direction?: string;
+  change?: number;
   correct?: boolean;
   hit?: boolean;
   brier?: number;
@@ -74,7 +78,13 @@ function computeAccuracy(resolutions: readonly ResolutionSample[]): number {
   let total = 0;
   let counted = 0;
   for (const sample of resolutions) {
-    if (typeof sample.correct === "boolean") {
+    // Re-score from the recorded move (packages/shared scoring.ts) so resolutions
+    // published under an older band count by the current rule.
+    const direction = SignalDirection.safeParse(sample.direction);
+    if (direction.success && typeof sample.change === "number" && Number.isFinite(sample.change)) {
+      total += isCorrect(direction.data, sample.change) ? 1 : 0;
+      counted += 1;
+    } else if (typeof sample.correct === "boolean") {
       total += sample.correct ? 1 : 0;
       counted += 1;
     } else if (typeof sample.hit === "boolean") {

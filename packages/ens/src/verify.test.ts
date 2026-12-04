@@ -217,3 +217,14 @@ test("verifyAgentClaim fails closed when ENS metrics or hcs.ledger record is mis
   const built = buildVerifyFailedDecision({ seller: "news.darwin.eth", claimCheck: missingMetrics.check });
   assert.equal(built.action, "VERIFY_FAILED");
 });
+
+test("recomputeClaim re-scores accuracy from the recorded move, not the published verdict", () => {
+  const claim = recomputeClaim([], {
+    resolutions: [
+      // Published as wrong under an older, wider band; a 0.1 % fall is a right SELL now.
+      { agent: "news", direction: "SELL", change: -0.001, correct: false },
+      { agent: "news", direction: "BUY", change: -0.001, correct: true },
+    ],
+  });
+  assert.equal(claim.accuracy, 0.5);
+});

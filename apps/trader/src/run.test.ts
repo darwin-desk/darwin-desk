@@ -5,12 +5,12 @@ import { createTradeProposer, sellerBetasFromResolutions } from "./run.ts";
 
 test("sellerBetasFromResolutions counts wins and losses from committed resolutions only", () => {
   const betas = sellerBetasFromResolutions([
-    { agent: "news", correct: true, committed: true },
-    { agent: "news", correct: true, committed: true },
-    { agent: "news", correct: false, committed: true },
-    { agent: "news", correct: true, committed: false },
-    { agent: "flow", correct: false, committed: true },
-    { agent: "uncommitted", correct: true, committed: false },
+    { agent: "news", direction: "BUY", change: 0.001, committed: true },
+    { agent: "news", direction: "SELL", change: -0.001, committed: true },
+    { agent: "news", direction: "BUY", change: -0.001, committed: true },
+    { agent: "news", direction: "BUY", change: 0.001, committed: false },
+    { agent: "flow", direction: "HOLD", change: 0.001, committed: true },
+    { agent: "uncommitted", direction: "BUY", change: 0.001, committed: false },
   ]);
 
   assert.deepEqual(betas.get("news"), { alpha: 4, beta: 2 });
