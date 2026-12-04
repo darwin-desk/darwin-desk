@@ -33,6 +33,7 @@ import { runTraderCycle, type TraderCycleResult } from "./trader.ts";
 
 const MAX_POSITION_HBAR = 1;
 const CYCLE_INTERVAL_MS = 15 * 60_000;
+const FIRST_CYCLE_DELAY_MS = 2 * 60_000;
 const GUARDRAILS: GuardrailConfig = {
   maxPositionHbar: MAX_POSITION_HBAR,
   dailyLossLimitHbar: 2,
@@ -327,8 +328,12 @@ async function main(): Promise<void> {
         console.error(`trader cycle failed: ${error instanceof Error ? error.message : String(error)}`);
       }
     };
-    await safeCycle();
-    setInterval(() => void safeCycle(), CYCLE_INTERVAL_MS);
+    // A deploy restarts ENS sync too: give it time to publish fresh claims, or the
+    // first cycle checks stale ones and rejects honest sellers.
+    setTimeout(() => {
+      void safeCycle();
+      setInterval(() => void safeCycle(), CYCLE_INTERVAL_MS);
+    }, FIRST_CYCLE_DELAY_MS);
   } finally {
     if (!keepAlive) {
       traderClient?.close();
