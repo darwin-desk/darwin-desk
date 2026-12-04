@@ -47,13 +47,17 @@ async function loadEns(): Promise<{ agents: EnsAgentProfile[]; ledgers: AgentLed
         if (res.status === 404) return { ensName: agent.ensName, topicId: agent.ledgerTopicId, events: [] };
         if (!res.ok) throw new Error(`mirror HTTP ${res.status} for topic ${agent.ledgerTopicId}`);
         const body = (await res.json()) as { messages?: { message?: unknown }[] };
-        const events = (body.messages ?? []).flatMap((m) => {
+        const decoded = (body.messages ?? []).flatMap((m) => {
           try {
             return [decodeTopicMessage(String(m.message), LedgerEvent.parse)];
           } catch {
             return [];
           }
         });
+        // Reconciliation re-publishes an intent with its new state; newest first, so the
+        // first record per intent_id is its current state.
+        const seen = new Set<string>();
+        const events = decoded.filter((e) => !seen.has(e.intent_id) && seen.add(e.intent_id));
         return { ensName: agent.ensName, topicId: agent.ledgerTopicId, events };
       }),
     );
