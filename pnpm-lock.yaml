@@ -261,6 +261,12 @@ importers:
 
   packages/ens:
     dependencies:
+      '@darwin/hedera':
+        specifier: workspace:*
+        version: link:../hedera
+      '@darwin/runway':
+        specifier: workspace:*
+        version: link:../runway
       '@darwin/shared':
         specifier: workspace:*
         version: link:../shared

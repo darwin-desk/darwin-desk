@@ -1,0 +1,219 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { LedgerEvent, TraderDecision, type LedgerEvent as LedgerEventType, type TraderDecision as TraderDecisionType } from "@darwin/shared";
+import {
+  buildVerifyFailedDecision,
+  compareClaims,
+  recomputeClaim,
+  verifyAgentClaim,
+  type EnsAgentProfile,
+} from "./index.ts";
+
+function makeEvent(overrides: Partial<LedgerEventType>): LedgerEventType {
+  return LedgerEvent.parse({
+    intent_id: "req_1",
+    agent: "news.darwin.eth",
+    direction: "INBOUND_SALE",
+    counterparty: "0.0.1001",
+    counterparty_type: "EXTERNAL",
+    quoted: 0.1,
+    authorized: 0.1,
+    settled: 0.1,
+    unit: "HBAR",
+    marginal_cost: 0.01,
+    allocated_fixed_cost: 0.02,
+    net_margin: 0.07,
+    reconciliation: "MATCH",
+    runway_calls: 20,
+    mode: "BALANCED",
+    tx_id: "0.0.1001@1700000000.000000000",
+    ts: "2026-12-04T00:00:00Z",
+    ...overrides,
+  });
+}
+
+function makeProfile(overrides: Partial<EnsAgentProfile> = {}): EnsAgentProfile {
+  return {
+    label: "news",
+    ensName: "news.darwin.eth",
+    context: "news signal agent",
+    endpoint: "https://api.example.com",
+    price: 0.1,
+    metrics: { netPnl: 0.15, accuracy: 0.75, runwayCalls: 25, externalBuyers: 2 },
+    mode: "BALANCED",
+    ledgerTopicId: "0.0.11720412",
+    hederaAccount: "0.0.11704239",
+    status: "alive",
+    generation: 0,
+    parent: null,
+    role: "signal",
+    raw: {},
+    ...overrides,
+  };
+}
+
+test("recomputeClaim summarizes netPnl, distinct external buyers, runway and skips uncounted events", () => {
+  const events: LedgerEventType[] = [
+    // External buyer A (counted)
+    makeEvent({ intent_id: "s1", counterparty: "0.0.2001", counterparty_type: "EXTERNAL", settled: 0.1, runway_calls: 20 }),
+    // Same external buyer A again (revenue counts, distinct external buyers stays 1)
+    makeEvent({ intent_id: "s2", counterparty: "0.0.2001", counterparty_type: "EXTERNAL", settled: 0.1, runway_calls: 22 }),
+    // External buyer B (distinct external buyers becomes 2)
+    makeEvent({ intent_id: "s3", counterparty: "0.0.2002", counterparty_type: "EXTERNAL", settled: 0.05, runway_calls: 24 }),
+    // Internal buyer (revenue counts in netPnl, not in externalBuyers)
+    makeEvent({ intent_id: "s4", counterparty: "0.0.9999", counterparty_type: "INTERNAL", settled: 0.05, runway_calls: 25 }),
+    // Outbound cost
+    makeEvent({
+      intent_id: "c1",
+      direction: "OUTBOUND_COST",
+      counterparty: "0.0.3001",
+      counterparty_type: "EXTERNAL",
+      settled: 0.15,
+      runway_calls: 25,
+    }),
+    // Blocked / replay / mismatch must not count toward netPnl or externalBuyers
+    makeEvent({
+      intent_id: "b1",
+      counterparty: "0.0.2999",
+      counterparty_type: "EXTERNAL",
+      settled: 99,
+      reconciliation: "MISMATCH",
+      runway_calls: 25,
+    }),
+    makeEvent({
+      intent_id: "b2",
+      direction: "OUTBOUND_COST",
+      settled: 50,
+      reconciliation: "BLOCKED",
+      tx_id: null,
+      runway_calls: 25,
+    }),
+  ];
+
+  const claim = recomputeClaim(events, {
+    resolutions: [{ correct: true }, { correct: true }, { correct: true }, { correct: false }],
+  });
+
+  assert.deepEqual(claim, {
+    netPnl: 0.15, // (0.10 + 0.10 + 0.05 + 0.05) - 0.15
+    accuracy: 0.75,
+    runwayCalls: 25,
+    externalBuyers: 2,
+  });
+});
+
+test("recomputeClaim handles empty ledger and brier-based resolutions", () => {
+  assert.deepEqual(recomputeClaim([]), { netPnl: 0, accuracy: 0, runwayCalls: 0, externalBuyers: 0 });
+  const fromBrier = recomputeClaim([], { resolutions: [{ brier: 0.2 }, { brier: 0.4 }] });
+  assert.equal(Number(fromBrier.accuracy.toFixed(4)), 0.7);
+});
+
+test("compareClaims verifies within tolerance and rejects inflated control-agent claims", () => {
+  const verified = compareClaims(
+    { netPnl: 0.17, accuracy: 0.76, runwayCalls: 26, externalBuyers: 2 },
+    { netPnl: 0.15, accuracy: 0.75, runwayCalls: 25, externalBuyers: 2 },
+    0.05,
+  );
+  assert.equal(verified.status, "VERIFIED");
+
+  // SPEC.md §2 control agent scenario: claimed +5 HBAR, 80% accuracy vs actual -1.2 HBAR, 41% accuracy.
+  const failed = compareClaims(
+    { netPnl: 5, accuracy: 0.8, runwayCalls: 50, externalBuyers: 5 },
+    { netPnl: -1.2, accuracy: 0.41, runwayCalls: 12, externalBuyers: 1 },
+    0.05,
+  );
+  assert.equal(failed.status, "VERIFY_FAILED");
+
+  // Overclaiming external buyers on zero actual external buyers must fail.
+  const fakeBuyers = compareClaims(
+    { netPnl: 0, accuracy: 0, runwayCalls: 10, externalBuyers: 2 },
+    { netPnl: 0, accuracy: 0, runwayCalls: 10, externalBuyers: 0 },
+    0.05,
+  );
+  assert.equal(fakeBuyers.status, "VERIFY_FAILED");
+});
+
+test("verifyAgentClaim returns VERIFIED without publishing when HCS matches ENS", async () => {
+  const published: TraderDecisionType[] = [];
+  const result = await verifyAgentClaim({
+    profile: makeProfile({ metrics: { netPnl: 0.1, accuracy: 0, runwayCalls: 20, externalBuyers: 1 } }),
+    mirrorUrl: "https://unused.example",
+    readLedger: async () => [makeEvent({ settled: 0.1, counterparty: "0.0.2001", counterparty_type: "EXTERNAL", runway_calls: 20 })],
+    publishDecision: async (d) => {
+      published.push(d);
+      return { sequenceNumber: 1, txId: "0.0.1@1.0" };
+    },
+  });
+
+  assert.equal(result.verified, true);
+  assert.equal(result.check.status, "VERIFIED");
+  assert.equal(result.eventCount, 1);
+  assert.equal(published.length, 0);
+  assert.equal(result.decision, undefined);
+});
+
+test("verifyAgentClaim publishes VERIFY_FAILED to decisions when control agent inflates claim", async () => {
+  const published: TraderDecisionType[] = [];
+  const control = makeProfile({
+    label: "control",
+    ensName: "control.darwin.eth",
+    role: "control",
+    metrics: { netPnl: 5, accuracy: 0.8, runwayCalls: 100, externalBuyers: 10 },
+  });
+
+  const result = await verifyAgentClaim({
+    profile: control,
+    mirrorUrl: "https://unused.example",
+    now: () => new Date("2026-12-04T04:00:00Z"),
+    readLedger: async () => [
+      makeEvent({
+        agent: "control.darwin.eth",
+        direction: "OUTBOUND_COST",
+        settled: 1.2,
+        runway_calls: 10,
+      }),
+    ],
+    publishDecision: async (d) => {
+      published.push(d);
+      return { sequenceNumber: 7, txId: "0.0.99@1700000000.000000001" };
+    },
+  });
+
+  assert.equal(result.verified, false);
+  assert.equal(result.check.status, "VERIFY_FAILED");
+  assert.equal(result.check.recomputed.netPnl, -1.2);
+  assert.equal(published.length, 1);
+  assert.equal(result.decisionTxId, "0.0.99@1700000000.000000001");
+  assert.equal(result.decisionSequenceNumber, 7);
+
+  const decision = TraderDecision.parse(published[0]);
+  assert.equal(decision.action, "VERIFY_FAILED");
+  assert.equal(decision.seller, "control.darwin.eth");
+  assert.equal(decision.txId, null);
+  assert.equal(decision.claimCheck?.status, "VERIFY_FAILED");
+});
+
+test("verifyAgentClaim fails closed when ENS metrics or hcs.ledger record is missing", async () => {
+  const published: TraderDecisionType[] = [];
+  const missingLedger = await verifyAgentClaim({
+    profile: makeProfile({ ledgerTopicId: null }),
+    mirrorUrl: "https://unused.example",
+    publishDecision: async (d) => {
+      published.push(d);
+      return { sequenceNumber: 1, txId: "0.0.1@1.0" };
+    },
+  });
+  assert.equal(missingLedger.verified, false);
+  assert.equal(missingLedger.check.status, "VERIFY_FAILED");
+  assert.equal(published.length, 1);
+
+  const missingMetrics = await verifyAgentClaim({
+    profile: makeProfile({ metrics: null }),
+    mirrorUrl: "https://unused.example",
+  });
+  assert.equal(missingMetrics.verified, false);
+  assert.equal(missingMetrics.check.status, "VERIFY_FAILED");
+
+  const built = buildVerifyFailedDecision({ seller: "news.darwin.eth", claimCheck: missingMetrics.check });
+  assert.equal(built.action, "VERIFY_FAILED");
+});

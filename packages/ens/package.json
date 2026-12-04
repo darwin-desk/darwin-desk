@@ -4,6 +4,8 @@
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
+    "@darwin/hedera": "workspace:*",
+    "@darwin/runway": "workspace:*",
     "@darwin/shared": "workspace:*",
     "viem": "^2.58.8"
   }
