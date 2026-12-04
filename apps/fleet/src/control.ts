@@ -26,7 +26,7 @@ export const CONTROL_GENOME: Genome = {
   lowThreshold: 5,
   surplusThreshold: 5,
   targetMargin: 0,
-  horizonMinutes: 60,
+  horizonMinutes: 360,
   confidenceThreshold: 0.5,
 };
 

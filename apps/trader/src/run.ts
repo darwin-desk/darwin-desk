@@ -9,6 +9,7 @@ import {
   createAgentAccount,
   createHederaClient,
   createTopic,
+  getSaucePriceSeries,
   publishJson,
   readHederaEnv,
   readTopicJson,
@@ -21,6 +22,7 @@ import {
   betaFromHistory,
   buildTradePrompt,
   clampTradeProposal,
+  createExplorationBudget,
   ruleBasedProposal,
   TradeProposal,
   type BetaState,
@@ -28,10 +30,12 @@ import {
   type TradeProposal as TradeProposalType,
   type WeightedSignal,
 } from "./policy.ts";
-import { ensureSauceAssociated } from "./saucerswap.ts";
+import { ensureSauceAssociated, SAUCERSWAP_TESTNET } from "./saucerswap.ts";
 import { runTraderCycle, type TraderCycleResult } from "./trader.ts";
 
 const MAX_POSITION_HBAR = 1;
+// Signal purchases are exploration (see policy.ts), paced over the day.
+const EXPLORATION_HBAR_PER_DAY = 0.5;
 const CYCLE_INTERVAL_MS = 15 * 60_000;
 const FIRST_CYCLE_DELAY_MS = 2 * 60_000;
 const GUARDRAILS: GuardrailConfig = {
@@ -257,6 +261,20 @@ async function main(): Promise<void> {
       }
     }
     const guardrailState = createGuardrailState();
+    let exploration = createExplorationBudget(EXPLORATION_HBAR_PER_DAY, new Date());
+    // Typical |move| per horizon from the last 72 h of mainnet prices, refreshed hourly.
+    let moves: { at: number; series: number[] } | null = null;
+    const expectedMoveFor = async (horizonMinutes: number): Promise<number> => {
+      if (moves === null || Date.now() - moves.at > 3_600_000) {
+        const points = await getSaucePriceSeries({ hours: 72, stepMinutes: 60 });
+        moves = { at: Date.now(), series: points.map((p) => p.saucePerHbar) };
+      }
+      const hours = Math.max(1, Math.round(horizonMinutes / 60));
+      const changes: number[] = [];
+      for (let i = hours; i < moves.series.length; i++) changes.push(Math.abs(moves.series[i]! / moves.series[i - hours]! - 1));
+      changes.sort((a, b) => a - b);
+      return changes[Math.floor(changes.length / 2)] ?? 0;
+    };
     const baseProposer = createTradeProposer({
       geminiApiKey: process.env["GEMINI_API_KEY"],
       // Keep autonomous trade sizing within the approval threshold so live swaps do not stall.
@@ -292,7 +310,10 @@ async function main(): Promise<void> {
         mirrorUrl: hederaEnv.mirrorUrl,
         resolutionsTopicId,
         sellerBetas,
-        expectedMoveFraction: 0.05,
+        exploration,
+        expectedMoveFor,
+        // Uniswap V3-style fee tier in millionths: 3000 = 0.30%.
+        feeFraction: SAUCERSWAP_TESTNET.poolFee / 1_000_000,
         guardrails: GUARDRAILS,
         guardrailState,
         slippageBps: GUARDRAILS.maxSlippageBps,
@@ -312,6 +333,7 @@ async function main(): Promise<void> {
         decisionsTopicId,
         publishDecision: (decision) => publishJson(tradingClient, decisionsTopicId, decision),
       });
+      exploration = result.exploration;
       printCycleSummary(result, purchases, noSwap);
     };
 

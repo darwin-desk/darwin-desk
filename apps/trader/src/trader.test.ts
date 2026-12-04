@@ -7,16 +7,19 @@ import {
   approveProposal,
   betaAccuracy,
   betaFromHistory,
+  canExplore,
   clampTradeProposal,
   combineSignals,
+  createExplorationBudget,
   createGuardrailState,
   encodeSwapPath,
   evaluateGuardrails,
+  netExpectedGain,
   quoteSwapForProposal,
+  recordExploration,
   recordTradeLoss,
   runTraderCycle,
   setEmergencyStop,
-  shouldBuySignal,
   updateBeta,
   type GuardrailConfig,
 } from "./index.ts";
@@ -61,24 +64,33 @@ function makeSignal(agent: string, direction: "BUY" | "SELL" | "HOLD", confidenc
   });
 }
 
-test("Beta accuracy model updates immutably and drives the buy/skip rule", () => {
+test("Beta accuracy model updates immutably", () => {
   const start = betaFromHistory(6, 2); // alpha=7, beta=3 -> 0.70
   assert.equal(betaAccuracy(start), 0.7);
   const next = updateBeta(start, true); // 8 / 11
   assert.equal(start.alpha, 7);
   assert.equal(next.alpha, 8);
+});
 
-  // Edge = 2*0.7 - 1 = 0.4; position 10 HBAR * 5% move = 0.5 HBAR -> expected value = 0.20 HBAR.
-  const cheap = shouldBuySignal({ beta: start, priceHbar: 0.05, positionHbar: 10, expectedMoveFraction: 0.05 });
-  assert.equal(cheap.buy, true);
-  assert.equal(Number(cheap.expectedValueHbar.toFixed(4)), 0.2);
+test("exploration budget is paced over the UTC day and resets at midnight", () => {
+  const morning = new Date("2026-12-04T06:00:00Z"); // a quarter of the day: 0.25 of 1 HBAR allowed
+  let budget = createExplorationBudget(1, morning);
+  assert.equal(canExplore(budget, 0.2, morning), true);
+  budget = recordExploration(budget, "news", 0.2, morning);
+  assert.equal(canExplore(budget, 0.1, morning), false);
+  assert.equal(budget.lastBoughtMs.get("news"), morning.getTime());
+  // Right after midnight one hour's share (1/24) is available again.
+  const midnight = new Date("2026-12-05T00:01:00Z");
+  assert.equal(canExplore(budget, 0.04, midnight), true);
+  assert.equal(recordExploration(budget, "flow", 0.04, midnight).spentHbar, 0.04);
+});
 
-  const overpriced = shouldBuySignal({ beta: start, priceHbar: 0.25, positionHbar: 10, expectedMoveFraction: 0.05 });
-  assert.equal(overpriced.buy, false);
-
-  const coinFlip = shouldBuySignal({ beta: betaFromHistory(5, 5), priceHbar: 0.01, positionHbar: 10, expectedMoveFraction: 0.05 });
-  assert.equal(coinFlip.buy, false);
-  assert.equal(coinFlip.expectedValueHbar, 0);
+test("netExpectedGain charges the pool fee against the accuracy edge", () => {
+  // 65% right on a 0.5% move expects 0.15%, short of the 0.30% fee.
+  assert.ok(netExpectedGain(0.65, 0.005, 0.003) < 0);
+  // 90% right on a 1% move expects 0.8%, clear of the fee.
+  assert.ok(Math.abs(netExpectedGain(0.9, 0.01, 0.003) - 0.005) < 1e-12);
+  assert.equal(netExpectedGain(0.4, 0.01, 0), 0);
 });
 
 test("combineSignals weights sellers by track record and clampTradeProposal bounds LLM output", () => {
@@ -207,10 +219,14 @@ test("runTraderCycle skips VERIFY_FAILED & low-Beta sellers, quotes first, execu
     discoverAndVerify: async () => verifications,
     mirrorUrl: "https://unused.example",
     sellerBetas: new Map([
-      ["news", betaFromHistory(8, 2)], // 80% accuracy -> buys
-      ["weak", betaFromHistory(5, 5)], // 50% accuracy -> skips
+      ["news", betaFromHistory(8, 2)],
+      ["weak", betaFromHistory(5, 5)],
     ]),
-    expectedMoveFraction: 0.05,
+    // 04:00 allows 1/6 of 0.5 HBAR (0.083): 0.07 already spent, so the 0.05 seller
+    // does not fit and the 0.01 one does.
+    exploration: { ...createExplorationBudget(0.5, new Date("2026-12-04T04:00:00Z")), spentHbar: 0.07 },
+    expectedMoveFor: async () => 0.02,
+    feeFraction: 0.003,
     guardrails: { ...defaultConfig, approvalThresholdHbar: 10 },
     guardrailState: createGuardrailState(new Date("2026-12-04T04:00:00Z")),
     slippageBps: 150,
@@ -247,7 +263,7 @@ test("runTraderCycle skips VERIFY_FAILED & low-Beta sellers, quotes first, execu
     now: () => new Date("2026-12-04T04:00:00Z"),
   });
 
-  // Control agent was never paid; weak seller was skipped; news was bought.
+  // Control agent was never paid; the dear seller was over budget; news was bought.
   assert.deepEqual(paidSellers, ["news"]);
   assert.equal(quoteCalls, 1);
   assert.equal(swapCalls, 1);
@@ -276,7 +292,9 @@ test("runTraderCycle pauses above approvalThresholdHbar until panel approves", a
     ],
     mirrorUrl: "https://unused.example",
     sellerBetas: new Map([["news", betaFromHistory(9, 1)]]),
-    expectedMoveFraction: 0.05,
+    exploration: createExplorationBudget(0.5, new Date("2026-12-04T04:00:00Z")),
+    expectedMoveFor: async () => 0.02,
+    feeFraction: 0.003,
     guardrails: { ...defaultConfig, approvalThresholdHbar: 2 },
     slippageBps: 100,
     proposalId: "prop-large",
@@ -312,6 +330,48 @@ test("runTraderCycle pauses above approvalThresholdHbar until panel approves", a
   assert.equal(executed.guardrailVerdict?.status, "ALLOW");
   assert.equal(swaps, 1);
   assert.equal(encodeSwapPath("HBAR_TO_SAUCE").length, 2 + 40 + 6 + 40);
+});
+
+test("runTraderCycle drops a trade whose expected gain does not beat the pool fee", async () => {
+  const check: ClaimCheck = {
+    status: "VERIFIED",
+    claimed: { netPnl: 1, accuracy: 0.65, runwayCalls: 30, externalBuyers: 0 },
+    recomputed: { netPnl: 1, accuracy: 0.65, runwayCalls: 30, externalBuyers: 0 },
+    tolerance: 0.05,
+  };
+  const published: TraderDecision[] = [];
+  let quotes = 0;
+  const result = await runTraderCycle({
+    discoverAndVerify: async () => [{ verified: true, profile: makeProfile("news", 0.01), check, eventCount: 5 }],
+    mirrorUrl: "https://unused.example",
+    sellerBetas: new Map([["news", betaFromHistory(11, 6)]]), // ~65%
+    exploration: createExplorationBudget(0.5, new Date("2026-12-04T04:00:00Z")),
+    expectedMoveFor: async () => 0.005,
+    feeFraction: 0.003,
+    guardrails: defaultConfig,
+    guardrailState: createGuardrailState(new Date("2026-12-04T04:00:00Z")),
+    slippageBps: 100,
+    buySignal: async () => ({
+      signal: makeSignal("news", "SELL", 0.9),
+      commitment: "e".repeat(64),
+      txId: "0.0.10@1700000000.3",
+      price: 0.01,
+      endpoint: "https://news.example",
+    }),
+    quoteTrade: async () => {
+      quotes += 1;
+      throw new Error("must not quote a trade that loses to the fee");
+    },
+    publishDecision: async (d) => {
+      published.push(d);
+      return { sequenceNumber: published.length, txId: `0.0.1@${published.length}.0` };
+    },
+    now: () => new Date("2026-12-04T04:00:00Z"),
+  });
+  assert.equal(quotes, 0);
+  assert.equal(result.swap, null);
+  assert.deepEqual(published.map((d) => d.action), ["BUY_SIGNAL", "NO_TRADE"]);
+  assert.equal(result.exploration.spentHbar, 0.01);
 });
 
 test("quoteSwapForProposal guards HBAR/SAUCE balances and sizes SAUCE_TO_HBAR in 6-decimal SAUCE", async () => {

@@ -19,7 +19,7 @@ const NEWS_GENOME: Genome = {
   // Reachable in hours at testnet signal prices, so a SURPLUS agent can give birth.
   surplusThreshold: 0.2,
   targetMargin: 0.2,
-  horizonMinutes: 60,
+  horizonMinutes: 360,
   confidenceThreshold: 0.55,
 };
 
@@ -36,7 +36,7 @@ const CONTROL_GENOME: Genome = {
   lowThreshold: 5,
   surplusThreshold: 5,
   targetMargin: 0,
-  horizonMinutes: 60,
+  horizonMinutes: 360,
   confidenceThreshold: 0.5,
 };
 
