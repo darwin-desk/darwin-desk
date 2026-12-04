@@ -305,6 +305,15 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/shared
 
+  scripts/spikes/saucerswap:
+    dependencies:
+      '@hiero-ledger/sdk':
+        specifier: 2.90.1
+        version: 2.90.1
+      viem:
+        specifier: ^2.47.0
+        version: 2.58.8(typescript@7.0.2)(zod@4.6.7)
+
   scripts/spikes/x402:
     dependencies:
       '@hiero-ledger/sdk':

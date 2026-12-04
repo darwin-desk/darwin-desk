@@ -1,0 +1,12 @@
+{
+  "name": "@darwin/spike-saucerswap",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file=../../../.env index.ts"
+  },
+  "dependencies": {
+    "@hiero-ledger/sdk": "2.90.1",
+    "viem": "^2.47.0"
+  }
+}
