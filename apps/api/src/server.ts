@@ -10,6 +10,7 @@ import { createEvolutionRunner } from "./evolution.ts";
 import { fleetPath, loadFleet, readLatestSignal } from "./fleet.ts";
 
 const DEFAULT_FACILITATOR_URL = "https://api.testnet.blocky402.com";
+const EVOLUTION_INTERVAL_MS = 2 * 60 * 60_000;
 
 const env = readHederaEnv();
 const path = fleetPath();
@@ -87,6 +88,21 @@ const reconcileFleet = async (): Promise<void> => {
   setTimeout(() => void reconcileFleet(), RECONCILE_DELAY_MS);
 };
 void reconcileFleet();
+
+// SPEC.md §4.3: one generation check every two hours (retire / birth / lineage);
+// POST /v1/evolution/run still triggers one on demand.
+if (runEvolution) {
+  setInterval(() => {
+    runEvolution()
+      .then((result) =>
+        console.log(
+          `[evolution] lowest ${result.lowestEligibleAgent ?? "none"}, ` +
+            `${result.retirements.length} retired, birth ${result.birth ? result.birth.record.name : "none"}`,
+        ),
+      )
+      .catch((error) => console.error("[evolution]", error instanceof Error ? error.message : error));
+  }, EVOLUTION_INTERVAL_MS);
+}
 
 const port = Number(process.env.PORT ?? 4021);
 app.listen(port, () => {

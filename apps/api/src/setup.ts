@@ -16,7 +16,8 @@ const NEWS_GENOME: Genome = {
   dataFrequencyMinutes: 15,
   dataSource: "free",
   lowThreshold: 10,
-  surplusThreshold: 5,
+  // Reachable in hours at testnet signal prices, so a SURPLUS agent can give birth.
+  surplusThreshold: 0.2,
   targetMargin: 0.2,
   horizonMinutes: 60,
   confidenceThreshold: 0.55,
