@@ -263,7 +263,17 @@ importers:
         specifier: workspace:*
         version: link:../shared
 
-  packages/sdk: {}
+  packages/sdk:
+    dependencies:
+      '@darwin/hedera':
+        specifier: workspace:*
+        version: link:../hedera
+      '@darwin/shared':
+        specifier: workspace:*
+        version: link:../shared
+      viem:
+        specifier: ^2.58.8
+        version: 2.58.8(typescript@7.0.2)(zod@4.6.7)
 
   packages/shared:
     dependencies:

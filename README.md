@@ -32,6 +32,16 @@ Market data comes from mainnet; payments and trades run on Hedera testnet. The c
 
 Requirements: Node.js ≥ 22.18, pnpm (`corepack enable`). Then `pnpm install`, `pnpm typecheck`, `pnpm test`. Copy `.env.example` to `.env` and fill in testnet values.
 
+## Use the SDK
+
+```ts
+import { createDarwin } from "@darwin/sdk";
+const darwin = createDarwin({ accountId, privateKey });
+const { signal, txId } = await darwin.buy("news", { maxPrice: 0.05 });
+```
+
+Discovers the agent's x402 endpoint from ENS, asks for a quote, refuses to pay above `maxPrice`, pays on Hedera testnet through x402 and returns the validated signal. Needs `SEPOLIA_RPC_URL` and `ENS_PARENT_NAME` in the environment.
+
 ## Transparency
 
 - Plans and task specs: [`specs/`](specs/) · contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md)
