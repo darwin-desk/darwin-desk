@@ -1,7 +1,6 @@
 import { createEnsPublicClient, listLiveAgents, readEnsEnv } from "@darwin/ens";
 import { decodeTopicMessage } from "@darwin/hedera";
-import { AgentRecord, LedgerEvent, type Claim } from "@darwin/shared";
-import { darwinDecision, naiveDecision, naivePaid } from "./mock.ts";
+import { AgentRecord, LedgerEvent, TraderDecision, type Claim } from "@darwin/shared";
 
 const HASHSCAN = "https://hashscan.io/testnet";
 const API_URL = process.env["DARWIN_API_URL"] ?? "http://localhost:4021";
@@ -17,6 +16,17 @@ async function loadFleet(): Promise<AgentRecord[] | string> {
     if (!res.ok) return `GET /v1/fleet answered HTTP ${res.status}`;
     const body = (await res.json()) as { agents?: unknown };
     return AgentRecord.array().parse(body.agents);
+  } catch (error) {
+    return `API unreachable at ${API_URL}: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
+async function loadDecisions(): Promise<TraderDecision[] | string> {
+  try {
+    const res = await fetch(`${API_URL}/v1/trader/decisions`, { cache: "no-store" });
+    if (!res.ok) return `GET /v1/trader/decisions answered HTTP ${res.status}`;
+    const body = (await res.json()) as { decisions?: unknown };
+    return TraderDecision.array().parse(body.decisions);
   } catch (error) {
     return `API unreachable at ${API_URL}: ${error instanceof Error ? error.message : String(error)}`;
   }
@@ -69,18 +79,39 @@ function TxLink({ txId }: { txId: string | null }) {
   );
 }
 
-const hbar = (n: number) => `${n > 0 ? "+" : ""}${n.toFixed(2)} HBAR`;
+// Three decimals: per-signal prices are thousandths of an HBAR.
+const hbar = (n: number) => `${n > 0 ? "+" : ""}${n.toFixed(3)} HBAR`;
 const pct = (n: number) => `${Math.round(n * 100)}%`;
 const claimText = (c: Claim) => `net ${hbar(c.netPnl)}, accuracy ${pct(c.accuracy)}`;
 
-function Scene() {
-  const check = darwinDecision.claimCheck;
-  if (check === null) return null;
+// Darwin side: the trader's latest VERIFY_FAILED decision. Naive side: the latest sale on that
+// seller's ledger; the Darwin trader never paid it, so the payer is a buyer that did not verify.
+function Scene({ decisions, ledgers }: { decisions: TraderDecision[] | string; ledgers: AgentLedger[] | string }) {
+  if (typeof decisions === "string") {
+    return (
+      <section>
+        <h2>Same seller, same claim</h2>
+        <p className="bad">{decisions}</p>
+      </section>
+    );
+  }
+  const failed = decisions.find((d) => d.action === "VERIFY_FAILED" && d.claimCheck !== null);
+  const check = failed?.claimCheck;
+  if (!failed || !check) {
+    return (
+      <section>
+        <h2>Same seller, same claim</h2>
+        <p className="muted">No VERIFY_FAILED decision on HCS yet.</p>
+      </section>
+    );
+  }
+  const sellerLedger = typeof ledgers === "string" ? undefined : ledgers.find((l) => l.ensName === failed.seller);
+  const naiveSale = sellerLedger?.events.find((e) => e.direction === "INBOUND_SALE");
   return (
     <section>
       <h2>Same seller, same claim</h2>
       <p className="muted">
-        The control agent ({darwinDecision.seller}) publishes an inflated claim on ENS. It is deliberately misconfigured.
+        {failed.seller} publishes its claim on ENS. The control agent is deliberately misconfigured.
       </p>
       <div className="scene">
         <article className="buyer">
@@ -91,10 +122,14 @@ function Scene() {
             <dt>Recomputed from HCS</dt>
             <dd className="muted">not checked</dd>
             <dt>Paid</dt>
-            <dd className="bad">{naivePaid.toFixed(2)} HBAR</dd>
+            {naiveSale ? (
+              <dd className="bad">{naiveSale.settled} HBAR</dd>
+            ) : (
+              <dd className="muted">no sale on the seller's ledger yet</dd>
+            )}
             <dt>Transaction</dt>
             <dd>
-              <TxLink txId={naiveDecision.txId} />
+              <TxLink txId={naiveSale?.tx_id ?? null} />
             </dd>
           </dl>
         </article>
@@ -109,7 +144,8 @@ function Scene() {
             <dd className="good">0 HBAR</dd>
             <dt>Decision</dt>
             <dd>
-              <span className="badge bad">{check.status}</span> logged to HCS <code>decisions</code>
+              <span className="badge bad">{check.status}</span> logged to HCS <code>decisions</code>{" "}
+              <span className="muted mono">{failed.ts.slice(0, 19).replace("T", " ")}</span>
             </dd>
           </dl>
         </article>
@@ -217,14 +253,14 @@ function Ledger({ ensName, topicId, events }: AgentLedger) {
 }
 
 export default async function Home() {
-  const [fleet, ledgers] = await Promise.all([loadFleet(), loadLedgers()]);
+  const [fleet, ledgers, decisions] = await Promise.all([loadFleet(), loadLedgers(), loadDecisions()]);
   return (
     <main>
       <header>
         <h1>Darwin Desk</h1>
-        <p className="muted">Hedera testnet · fleet from the API, ledgers from ENS and HCS; the scene is mock data</p>
+        <p className="muted">Hedera testnet · fleet and decisions from the API, ledgers from ENS and HCS</p>
       </header>
-      <Scene />
+      <Scene decisions={decisions} ledgers={ledgers} />
       <Fleet fleet={fleet} />
       {typeof ledgers === "string" ? (
         <section>
