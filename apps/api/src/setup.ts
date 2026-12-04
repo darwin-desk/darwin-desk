@@ -10,7 +10,7 @@ const NEWS_GENOME: Genome = {
   pricePolicy: "demand",
   priceStep: 0.1,
   modelTier: "cheap",
-  dataFrequencyMinutes: 5,
+  dataFrequencyMinutes: 15,
   dataSource: "free",
   lowThreshold: 10,
   surplusThreshold: 5,

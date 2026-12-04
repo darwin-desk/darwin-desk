@@ -37,7 +37,6 @@ export function createApp(deps: AppDeps): express.Express {
   // afterSettle runs before the handler (upfront flow); the handler later picks
   // the entry up by the request's raw payment header and deletes it.
   const settlements = new Map<string, Settlement>();
-  const committedHashes = new Set<string>();
 
   const server = new x402ResourceServer(deps.facilitatorUrls.map((url) => new HTTPFacilitatorClient({ url })))
     .register(NETWORK, new ExactHederaScheme())
@@ -149,11 +148,8 @@ export function createApp(deps: AppDeps): express.Express {
         res.status(503).json({ error: "no signal", txId: settlement.transaction });
         return;
       }
+      // The fleet commits the hash to `signals` before it writes the signal file.
       const hash = signalHash(signal);
-      if (!committedHashes.has(hash)) {
-        committedHashes.add(hash);
-        await publishJson(deps.hedera, deps.fleet.signalsTopicId, { hash, agent: req.params.name, createdAt: ts });
-      }
       await publishJson(deps.hedera, agent.ledgerTopicId, saleEvent(agent, payer, settlement.transaction, ts));
       res.status(200).json({ signal, commitment: hash, txId: settlement.transaction });
     } catch (error) {
