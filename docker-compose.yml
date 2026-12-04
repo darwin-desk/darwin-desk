@@ -26,7 +26,7 @@ services:
   trader:
     <<: *darwin
     working_dir: /app/apps/trader
-    command: ["node", "--env-file=/app/.env", "src/run.ts", "--no-swap"]
+    command: ["node", "--env-file=/app/.env", "src/run.ts"]
   ens-sync:
     <<: *darwin
     working_dir: /app/apps/fleet
