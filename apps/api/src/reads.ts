@@ -266,7 +266,10 @@ export function registerReadRoutes(app: express.Express, deps: ReadDeps): void {
         externalRevenue += summary.externalRevenue;
         internalRevenue += summary.revenue.INTERNAL;
         for (const event of events) {
-          if (event.counterparty_type === "EXTERNAL") externalCounterparties.add(event.counterparty);
+          // Payers only: a cost's vendor (the treasury, for model calls) is not a buyer.
+          if (event.direction === "INBOUND_SALE" && event.counterparty_type === "EXTERNAL") {
+            externalCounterparties.add(event.counterparty);
+          }
           if (event.counterparty_type === "INTERNAL") accounts.add(event.counterparty);
         }
       }
