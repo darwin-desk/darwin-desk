@@ -4,7 +4,7 @@
 // every mirror fetch goes through a tiny in-memory URL-keyed cache.
 
 import type express from "express";
-import { readTopicJson } from "@darwin/hedera";
+import { getBalanceHbar, readTopicJson } from "@darwin/hedera";
 import { averageCostPerCall, runwayCalls, summarize } from "@darwin/runway";
 import { createEnsPublicClient, readEnsEnv, verifyAgentByLabel } from "@darwin/ens";
 import {
@@ -89,15 +89,6 @@ async function readAllTopicValues<T>(mirrorUrl: string, topicId: string, parse: 
 }
 
 // Mirror GET /api/v1/balances?account.id=… ; tinybars → HBAR.
-async function balanceHbar(mirrorUrl: string, accountId: string): Promise<number> {
-  const res = await fetch(`${mirrorUrl}/api/v1/balances?account.id=${accountId}`);
-  if (!res.ok) throw new Error(`mirror balance query for ${accountId} failed: HTTP ${res.status}`);
-  const body = (await res.json()) as { balances?: { account?: unknown; balance?: unknown }[] };
-  const entry = (body.balances ?? []).find((candidate) => String(candidate.account) === accountId);
-  if (!entry) throw new Error(`mirror returned no balance for ${accountId}`);
-  return Number(entry.balance ?? 0) / 1e8;
-}
-
 // Mirror GET /api/v1/topics/<id>/messages?order=desc&limit=1: the topic's
 // latest sequence number. A just-created topic is not on the mirror yet (404)
 // and an empty one has no messages; both mean 0, not an error.
@@ -161,7 +152,7 @@ export function registerReadRoutes(app: express.Express, deps: ReadDeps): void {
     }
     try {
       const [balance, events] = await Promise.all([
-        balanceHbar(mirrorUrl, agent.record.hederaAccountId),
+        getBalanceHbar(mirrorUrl, agent.record.hederaAccountId),
         readAllTopicValues<LedgerEventType>(mirrorUrl, agent.ledgerTopicId, LedgerEvent.parse),
       ]);
       const summary = summarize(events);
