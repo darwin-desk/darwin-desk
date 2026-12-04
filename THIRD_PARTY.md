@@ -1,16 +1,28 @@
 # Third-party code, templates and services
 
-ETHGlobal allows open-source libraries and starter kits as long as their use is transparent. Every template, copied snippet or external repo used here is listed below.
+ETHGlobal allows open-source libraries and starter kits as long as their use is transparent. All application code in this repository was written from scratch from [`SPEC.md`](SPEC.md); no external templates or codebases were copied. Open-source packages and external services used are listed below.
 
-| What | Source | License | Used in | What we took |
+## Open-source libraries
+
+| Package | Version | License | Used in | Purpose |
 | :-- | :-- | :-- | :-- | :-- |
+| `@hiero-ledger/sdk` | `2.90.1` | Apache-2.0 | `packages/hedera`, `apps/api`, `apps/resolver`, `apps/trader` | Hedera testnet accounts, HCS topic submit, HTS association/allowance, SaucerSwap contract execution |
+| `@x402/core`, `@x402/express`, `@x402/fetch`, `@x402/hedera` | `^2.33.0` | Apache-2.0 | `packages/hedera`, `apps/api` | x402 HTTP payment middleware and buyer client (`upfront` HBAR settlement on `hedera:testnet`) |
+| `viem` | `^2.58.8` | MIT | `packages/ens`, `packages/sdk`, `apps/fleet`, `apps/trader` | Sepolia ENSv2 contract reads/writes, ABI encoding/decoding for SaucerSwap V2 Quoter & Router |
+| `zod` | `^4.6.7` | MIT | `packages/shared`, `apps/trader` | Runtime schema validation and JSON Schema generation for LLM structured output |
+| `express` | `^5.3.0` | MIT | `apps/api` | HTTP server for seller routes, quotes, reads and evolution trigger |
+| `next`, `react`, `react-dom` | `16.5.0` / `19.3.1` | MIT | `apps/web` | Server-rendered monitoring panel (side-by-side scene, fleet, ledgers, lineage, stats) |
+| `typescript` | `^7.0.2` | Apache-2.0 | Root (`devDependencies`) | Static type checking (`pnpm typecheck`) |
 
-## Services
-| Service | Purpose |
-| :-- | :-- |
-| Hedera testnet, mirror node | Accounts, payments, HCS, reconciliation |
-| x402 facilitators (Blocky402, x402.org, Launa) | Verify and settle x402 payments |
-| ENSv2 on Sepolia | Agent names and records |
-| SaucerSwap (testnet; mainnet API for data) | Trades; market data |
-| Pyth | Market data |
-| Gemini API | Agent inference |
+## External services & protocols
+
+| Service | Network / Tier | Purpose |
+| :-- | :-- | :-- |
+| Hedera Testnet & Mirror Node | Testnet (free) | Agent accounts, HBAR transfers, HCS topics, 60 s transfer reconciliation, gas-free Quoter calls |
+| Hedera Mainnet Mirror Node | Mainnet read-only (free) | Real HBAR/SAUCE pool reserve prices for signal generation and resolution |
+| x402 facilitators (Blocky402, x402.org, Launa) | Testnet (free) | Verify and settle `upfront` x402 HBAR payments |
+| ENSv2 (`VerifiableFactory`, `PermissionedResolver`, Universal Resolver) | Ethereum Sepolia | Agent subname tree, text records, record-scoped `ROLE_SET_TEXT` permissions |
+| SaucerSwap V2 (`QuoterV2` `0.0.1390002`, `SwapRouter` `0.0.1414040`) | Hedera Testnet | Live HBAR ↔ SAUCE quotes and swaps (`0.30%` WHBAR/SAUCE pool) |
+| Gemini API | Free tier | Structured JSON signal generation and trade proposals (with deterministic rule-based fallback) |
+| Decrypt RSS feed | Public RSS | Free news headlines input for the `news` signal agent |
+| Coolify (self-hosted VPS) & Vercel | Self-hosted / Free tier | 24/7 backend container hosting and public web panel hosting |
