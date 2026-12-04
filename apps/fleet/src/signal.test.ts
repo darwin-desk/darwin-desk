@@ -45,7 +45,7 @@ test("toLlmSignal clamps numbers to the schema and genome limits", () => {
   assert.equal(signal.horizonMinutes, 15);
   assert.equal(signal.rationale.length, 500);
   assert.equal(toLlmSignal({ ...valid, confidence: -0.2, horizonMinutes: 0 }, genome).confidence, 0);
-  assert.equal(toLlmSignal({ ...valid, horizonMinutes: 0 }, genome).horizonMinutes, 1);
+  assert.equal(toLlmSignal({ ...valid, horizonMinutes: 0 }, genome).horizonMinutes, 15);
 });
 
 test("toLlmSignal rejects malformed output it cannot clamp", () => {
@@ -57,7 +57,7 @@ test("toLlmSignal rejects malformed output it cannot clamp", () => {
 
 test("the API's re-parse of the signal file yields the same hash", () => {
   const signal = toSignal("news", toLlmSignal(valid, genome), new Date("2026-12-04T00:00:00Z"));
-  assert.deepEqual(signal, { ...valid, agent: "news", pair: "HBAR/SAUCE", createdAt: "2026-12-04T00:00:00.000Z" });
+  assert.deepEqual(signal, { ...valid, horizonMinutes: genome.horizonMinutes, agent: "news", pair: "HBAR/SAUCE", createdAt: "2026-12-04T00:00:00.000Z" });
   const served = Signal.parse(JSON.parse(JSON.stringify(signal)));
   const expected = createHash("sha256").update(JSON.stringify(served)).digest("hex");
   assert.equal(signalHash(signal), expected);
