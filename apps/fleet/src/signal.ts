@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { PricePoint } from "@darwin/hedera";
-import { LlmSignal, PAIR, Signal, type Genome } from "@darwin/shared";
+import { HOLD_BAND, LlmSignal, PAIR, Signal, type Genome } from "@darwin/shared";
 
 const ENTITIES: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" };
 
@@ -26,6 +26,7 @@ Latest crypto headlines:
 ${news}
 
 Give one signal for HBAR against SAUCE: BUY (HBAR will rise vs SAUCE), SELL (fall) or HOLD.
+${SCORING_RULE}
 confidence is your probability of being right (0-1). horizonMinutes is how long the signal holds, at most ${genome.horizonMinutes}.
 Keep the rationale to one or two sentences based only on the data above.`;
 }
@@ -55,15 +56,19 @@ export function signalHash(signal: Signal): string {
   return createHash("sha256").update(JSON.stringify(signal)).digest("hex");
 }
 
+// Told to every LLM signal agent, so it knows how the resolver scores it.
+export const SCORING_RULE =
+  `Scoring at the horizon: BUY is right if SAUCE per HBAR rose more than ${HOLD_BAND * 100}%, ` +
+  `SELL if it fell more than ${HOLD_BAND * 100}%, HOLD if it moved less than that.`;
+
 // Used when the LLM is unreachable: a plain momentum read of the same pool
 // series, so the agent keeps selling a committed signal instead of going dark.
-export const RULE_BAND = 0.002;
 export function ruleSignal(series: PricePoint[], genome: Genome): LlmSignal {
   const first = series[0]?.saucePerHbar;
   const last = series.at(-1)?.saucePerHbar;
   if (first === undefined || last === undefined) throw new Error("empty price series");
   const change = last / first - 1;
-  const direction = change > RULE_BAND ? "BUY" : change < -RULE_BAND ? "SELL" : "HOLD";
+  const direction = change > HOLD_BAND ? "BUY" : change < -HOLD_BAND ? "SELL" : "HOLD";
   return LlmSignal.parse({
     direction,
     confidence: 0.55,

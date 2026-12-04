@@ -28,6 +28,8 @@ import {
   ENS_KEYS,
   LedgerEvent,
   Resolution,
+  brierScore,
+  isCorrect,
   type AgentRecord,
   type LedgerEvent as LedgerEventType,
   type LineageEvent as LineageEventType,
@@ -223,7 +225,11 @@ export function createEvolutionRunner(deps: EvolutionRunnerDeps): () => Promise<
           const agentResolutions = resolutionsByAgent.get(entry.record.name) ?? [];
           const brier =
             agentResolutions.length > 0
-              ? agentResolutions.reduce((sum, r) => sum + r.brier, 0) / agentResolutions.length
+              ? agentResolutions.reduce(
+                  // Re-scored from the recorded move (packages/shared scoring.ts).
+                  (sum, r) => sum + brierScore(r.confidence, isCorrect(r.direction, r.change)),
+                  0,
+                ) / agentResolutions.length
               : NEUTRAL_BRIER;
           return {
             record: entry.record,
