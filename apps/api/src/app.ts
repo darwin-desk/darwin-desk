@@ -25,6 +25,8 @@ export interface AppDeps {
   /** Facilitator clients to try, in order: the first is primary. */
   facilitatorUrls: string[];
   latestSignal: (agent: string) => Promise<Signal | null>;
+  /** Manual evolution trigger (SPEC.md §8, T17): POST /v1/evolution/run. */
+  runEvolution?: () => Promise<unknown>;
   now?: () => Date;
 }
 
@@ -115,6 +117,19 @@ export function createApp(deps: AppDeps): express.Express {
 
   app.get("/v1/fleet", (_req, res) => {
     res.json({ agents: publicFleet(deps.fleet) });
+  });
+
+  app.post("/v1/evolution/run", async (_req, res) => {
+    if (!deps.runEvolution) {
+      res.status(503).json({ error: "evolution not configured" });
+      return;
+    }
+    try {
+      const result = await deps.runEvolution();
+      res.status(200).json(result);
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : "evolution failed" });
+    }
   });
 
   app.post("/v1/agents/:name/quote", (req, res) => {

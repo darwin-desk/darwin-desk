@@ -94,3 +94,34 @@ test("signal route for an unknown agent is 404", async () => {
     assert.deepEqual(await res.json(), { error: "unknown agent" });
   });
 });
+
+test("POST /v1/evolution/run returns 503 when unconfigured and 200 when wired", async () => {
+  await withApp(async (port) => {
+    const res = await fetch(`http://127.0.0.1:${port}/v1/evolution/run`, { method: "POST" });
+    assert.equal(res.status, 503);
+  });
+
+  let triggered = 0;
+  const app = createApp({
+    fleet,
+    hedera: {} as unknown as Client,
+    operatorId: "0.0.9000",
+    facilitatorUrls: ["https://facilitator.example.test"],
+    latestSignal: async () => null,
+    runEvolution: async () => {
+      triggered += 1;
+      return { retirements: [], birth: null, lineageEvents: [] };
+    },
+  });
+  const server = app.listen(0);
+  await new Promise<void>((done) => server.once("listening", done));
+  try {
+    const port = (server.address() as { port: number }).port;
+    const res = await fetch(`http://127.0.0.1:${port}/v1/evolution/run`, { method: "POST" });
+    assert.equal(res.status, 200);
+    assert.equal(triggered, 1);
+    assert.deepEqual(await res.json(), { retirements: [], birth: null, lineageEvents: [] });
+  } finally {
+    server.close();
+  }
+});
