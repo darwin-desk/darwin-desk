@@ -38,3 +38,20 @@ test("createTradeProposer uses ruleBasedProposal without a Gemini key and never 
 
   assert.deepEqual(await proposer(combined, []), ruleBasedProposal(combined, 1));
 });
+
+test("createTradeProposer falls back to ruleBasedProposal when Gemini errors", async () => {
+  const combined: CombinedSignalSummary = {
+    direction: "SELL",
+    score: -0.7,
+    edge: 0.5,
+    weightedConfidence: 0.72,
+    signalCount: 1,
+  };
+  const proposer = createTradeProposer({
+    geminiApiKey: "fake-key",
+    maxPositionHbar: 0.5,
+    fetchImpl: async () => new Response(JSON.stringify({ error: { message: "quota exceeded" } }), { status: 429 }),
+  });
+
+  assert.deepEqual(await proposer(combined, []), ruleBasedProposal(combined, 0.5));
+});

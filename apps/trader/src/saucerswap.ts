@@ -124,22 +124,147 @@ export interface SwapExecutionResult {
   gasUsed: number | null;
 }
 
-async function fetchAccountEvmAndSauceAssoc(
+export interface AccountSwapStatus {
+  evmAddress: Address;
+  hbarTinybars: bigint;
+  sauceAssociated: boolean;
+  sauceBalanceRaw: bigint;
+}
+
+export async function fetchAccountSwapStatus(
   mirrorUrl: string,
   accountId: string,
-): Promise<{ evmAddress: Address; sauceAssociated: boolean }> {
+  fetchImpl: typeof fetch = globalThis.fetch,
+): Promise<AccountSwapStatus> {
   const base = mirrorUrl.replace(/\/+$/, "");
   const [accRes, tokRes] = await Promise.all([
-    fetch(`${base}/api/v1/accounts/${accountId}`),
-    fetch(`${base}/api/v1/accounts/${accountId}/tokens?token.id=${SAUCERSWAP_TESTNET.sauceToken}`),
+    fetchImpl(`${base}/api/v1/accounts/${accountId}`),
+    fetchImpl(`${base}/api/v1/accounts/${accountId}/tokens?token.id=${SAUCERSWAP_TESTNET.sauceToken}`),
   ]);
   if (!accRes.ok) throw new Error(`mirror account lookup failed (${accRes.status})`);
-  const acc = (await accRes.json()) as { evm_address?: string };
-  const tok = tokRes.ok ? ((await tokRes.json()) as { tokens?: { token_id: string }[] }) : { tokens: [] };
+  const acc = (await accRes.json()) as { evm_address?: string; balance?: { balance?: number } };
+  const tok = tokRes.ok ? ((await tokRes.json()) as { tokens?: { token_id: string; balance?: number }[] }) : { tokens: [] };
+  const sauceEntry = (tok.tokens ?? []).find((t) => t.token_id === SAUCERSWAP_TESTNET.sauceToken);
   return {
     evmAddress: (acc.evm_address ?? entityIdToEvm(accountId)) as Address,
-    sauceAssociated: (tok.tokens ?? []).some((t) => t.token_id === SAUCERSWAP_TESTNET.sauceToken),
+    hbarTinybars: BigInt(acc.balance?.balance ?? 0),
+    sauceAssociated: sauceEntry !== undefined,
+    sauceBalanceRaw: BigInt(sauceEntry?.balance ?? 0),
   };
+}
+
+export interface EnsureSauceAssociationResult {
+  alreadyAssociated: boolean;
+  txId: string | null;
+}
+
+export async function ensureSauceAssociated(options: {
+  client: Client;
+  mirrorUrl: string;
+  accountId: string;
+  fetchImpl?: typeof fetch;
+}): Promise<EnsureSauceAssociationResult> {
+  const status = await fetchAccountSwapStatus(options.mirrorUrl, options.accountId, options.fetchImpl);
+  if (status.sauceAssociated) return { alreadyAssociated: true, txId: null };
+
+  try {
+    const assocTx = await new TokenAssociateTransaction()
+      .setAccountId(AccountId.fromString(options.accountId))
+      .setTokenIds([TokenId.fromString(SAUCERSWAP_TESTNET.sauceToken)])
+      .execute(options.client);
+    await assocTx.getReceipt(options.client);
+    return { alreadyAssociated: false, txId: assocTx.transactionId.toString() };
+  } catch (error) {
+    // Mirror node can lag a few seconds behind consensus right after association.
+    const msg = error instanceof Error ? error.message : String(error);
+    if (msg.includes("TOKEN_ALREADY_ASSOCIATED_TO_ACCOUNT")) {
+      return { alreadyAssociated: true, txId: null };
+    }
+    throw error;
+  }
+}
+
+export type QuoteForProposalResult =
+  | { ok: true; quote: SwapQuote }
+  | { ok: false; reason: "INSUFFICIENT_HBAR_BALANCE" | "INSUFFICIENT_SAUCE_BALANCE"; detail: string };
+
+const DEFAULT_GAS_RESERVE_HBAR = 0.5;
+const DEFAULT_SELL_GAS_RESERVE_HBAR = 2;
+
+export async function quoteSwapForProposal(options: {
+  mirrorUrl: string;
+  direction: SwapDirection;
+  amountHbar: number;
+  slippageBps: number;
+  accountStatus?: Pick<AccountSwapStatus, "hbarTinybars" | "sauceBalanceRaw">;
+  gasReserveHbar?: number;
+  fetchImpl?: typeof fetch;
+}): Promise<QuoteForProposalResult> {
+  const hbarAmountRaw = hbarToTinybarBigInt(options.amountHbar);
+  const defaultReserve = options.direction === "SAUCE_TO_HBAR" ? DEFAULT_SELL_GAS_RESERVE_HBAR : DEFAULT_GAS_RESERVE_HBAR;
+  const gasReserveTinybars = hbarToTinybarBigInt(options.gasReserveHbar ?? defaultReserve);
+
+  if (options.direction === "HBAR_TO_SAUCE") {
+    if (options.accountStatus && options.accountStatus.hbarTinybars < hbarAmountRaw + gasReserveTinybars) {
+      return {
+        ok: false,
+        reason: "INSUFFICIENT_HBAR_BALANCE",
+        detail: `HBAR balance ${(Number(options.accountStatus.hbarTinybars) / 1e8).toFixed(4)} HBAR is below swap ${options.amountHbar} + gas reserve`,
+      };
+    }
+    const quote = await quoteSwap({
+      mirrorUrl: options.mirrorUrl,
+      direction: "HBAR_TO_SAUCE",
+      amountInRaw: hbarAmountRaw,
+      slippageBps: options.slippageBps,
+      fetchImpl: options.fetchImpl,
+    });
+    return { ok: true, quote };
+  }
+
+  // SAUCE_TO_HBAR: input is SAUCE (6 decimals), sized from the target HBAR value and capped at held SAUCE.
+  if (options.accountStatus && options.accountStatus.hbarTinybars < gasReserveTinybars) {
+    return {
+      ok: false,
+      reason: "INSUFFICIENT_HBAR_BALANCE",
+      detail: `HBAR balance ${(Number(options.accountStatus.hbarTinybars) / 1e8).toFixed(4)} HBAR is below gas reserve`,
+    };
+  }
+  const availableSauce = options.accountStatus?.sauceBalanceRaw;
+  if (availableSauce !== undefined && availableSauce <= 0n) {
+    return {
+      ok: false,
+      reason: "INSUFFICIENT_SAUCE_BALANCE",
+      detail: "Trader holds 0 SAUCE; cannot execute SAUCE_TO_HBAR swap",
+    };
+  }
+
+  const refQuote = await quoteSwap({
+    mirrorUrl: options.mirrorUrl,
+    direction: "HBAR_TO_SAUCE",
+    amountInRaw: hbarAmountRaw,
+    slippageBps: options.slippageBps,
+    fetchImpl: options.fetchImpl,
+  });
+  const desiredSauceRaw = refQuote.expectedOutRaw;
+  const amountInRaw =
+    availableSauce !== undefined && availableSauce < desiredSauceRaw ? availableSauce : desiredSauceRaw;
+  if (amountInRaw <= 0n) {
+    return {
+      ok: false,
+      reason: "INSUFFICIENT_SAUCE_BALANCE",
+      detail: "Computed SAUCE input amount is zero",
+    };
+  }
+
+  const quote = await quoteSwap({
+    mirrorUrl: options.mirrorUrl,
+    direction: "SAUCE_TO_HBAR",
+    amountInRaw,
+    slippageBps: options.slippageBps,
+    fetchImpl: options.fetchImpl,
+  });
+  return { ok: true, quote };
 }
 
 export async function executeSwap(options: {
@@ -151,7 +276,7 @@ export async function executeSwap(options: {
   deadlineSeconds?: number;
 }): Promise<SwapExecutionResult> {
   const { client, mirrorUrl, operatorId, quote } = options;
-  const { evmAddress, sauceAssociated } = await fetchAccountEvmAndSauceAssoc(mirrorUrl, operatorId);
+  const { evmAddress, sauceAssociated } = await fetchAccountSwapStatus(mirrorUrl, operatorId);
   const path = encodeSwapPath(quote.direction);
   const deadline = BigInt(Math.floor(Date.now() / 1000) + (options.deadlineSeconds ?? 300));
 
@@ -160,11 +285,7 @@ export async function executeSwap(options: {
 
   if (quote.direction === "HBAR_TO_SAUCE") {
     if (!sauceAssociated) {
-      const assocTx = await new TokenAssociateTransaction()
-        .setAccountId(AccountId.fromString(operatorId))
-        .setTokenIds([TokenId.fromString(SAUCERSWAP_TESTNET.sauceToken)])
-        .execute(client);
-      await assocTx.getReceipt(client);
+      await ensureSauceAssociated({ client, mirrorUrl, accountId: operatorId });
     }
     const exactInputData = encodeFunctionData({
       abi: ROUTER_ABI,
@@ -215,9 +336,11 @@ export async function executeSwap(options: {
     multicallData = encodeFunctionData({ abi: ROUTER_ABI, functionName: "multicall", args: [[exactInputData, unwrapData]] });
   }
 
+  // SAUCE -> HBAR runs an HTS approve precompile inside unwrapWHBAR (~750k+ gas on Hedera).
+  const defaultGasLimit = quote.direction === "SAUCE_TO_HBAR" ? 1_500_000 : 400_000;
   let txBuilder = new ContractExecuteTransaction()
     .setContractId(ContractId.fromString(SAUCERSWAP_TESTNET.swapRouter))
-    .setGas(options.gasLimit ?? 400_000)
+    .setGas(options.gasLimit ?? defaultGasLimit)
     .setFunctionParameters(hexToBytes(multicallData));
 
   if (payableTinybars > 0n) {
