@@ -1,5 +1,4 @@
 import {
-  AccountBalanceQuery,
   AccountCreateTransaction,
   Hbar,
   PrivateKey,
@@ -55,7 +54,12 @@ export async function transferHbar(client: Client, to: string, amountHbar: numbe
   return submitted.transactionId.toString();
 }
 
-export async function getBalanceHbar(client: Client, accountId: string): Promise<number> {
-  const balance = await new AccountBalanceQuery().setAccountId(accountId).execute(client);
-  return balance.hbars.toBigNumber().toNumber();
+// From the mirror node: the SDK's AccountBalanceQuery is no longer served by the network.
+export async function getBalanceHbar(mirrorUrl: string, accountId: string): Promise<number> {
+  const res = await fetch(`${mirrorUrl}/api/v1/balances?account.id=${accountId}`);
+  if (!res.ok) throw new Error(`mirror balance query for ${accountId} failed: HTTP ${res.status}`);
+  const body = (await res.json()) as { balances?: { account?: unknown; balance?: unknown }[] };
+  const entry = (body.balances ?? []).find((candidate) => String(candidate.account) === accountId);
+  if (!entry) throw new Error(`mirror returned no balance for ${accountId}`);
+  return Number(entry.balance ?? 0) / 1e8;
 }

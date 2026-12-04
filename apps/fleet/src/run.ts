@@ -144,7 +144,7 @@ async function askGemini(model: string, prompt: string): Promise<unknown> {
 async function tick(agent: FleetAgent): Promise<number> {
   const { record } = agent;
   const [balance, events] = await Promise.all([
-    getBalanceHbar(client, agent.keys.accountId),
+    getBalanceHbar(env.mirrorUrl, agent.keys.accountId),
     readAllLedgerEvents(env.mirrorUrl, agent.ledgerTopicId),
   ]);
   const runway = runwayCalls(balance, averageCostPerCall(events));

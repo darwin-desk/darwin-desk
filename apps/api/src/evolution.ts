@@ -13,7 +13,7 @@ import {
   writeTextRecord,
   writeTreasuryRecords,
 } from "@darwin/ens";
-import { createAgentAccount, readTopicJson, type AgentKeys } from "@darwin/hedera";
+import { createAgentAccount, getBalanceHbar, readTopicJson, type AgentKeys } from "@darwin/hedera";
 import {
   executeEvolutionCycle,
   FLEET_CAP,
@@ -101,15 +101,6 @@ async function readAllTopicValues<T>(mirrorUrl: string, topicId: string, parse: 
   return values;
 }
 
-async function fetchMirrorBalanceHbar(mirrorUrl: string, accountId: string): Promise<number> {
-  const res = await fetch(`${mirrorUrl}/api/v1/balances?account.id=${accountId}`);
-  if (!res.ok) throw new Error(`mirror balance query for ${accountId} failed: HTTP ${res.status}`);
-  const body = (await res.json()) as { balances?: { account?: unknown; balance?: unknown }[] };
-  const entry = (body.balances ?? []).find((candidate) => String(candidate.account) === accountId);
-  if (!entry) throw new Error(`mirror returned no balance for ${accountId}`);
-  return Number(entry.balance ?? 0) / 1e8;
-}
-
 async function readEvolutionState(path: string): Promise<EvolutionState> {
   try {
     const raw = JSON.parse(await readFile(path, "utf8")) as Partial<EvolutionState>;
@@ -183,7 +174,7 @@ export function createEvolutionRunner(deps: EvolutionRunnerDeps): () => Promise<
   const statePath = join(dataDir, "evolution-state.json");
   const poolPath = join(dataDir, "account-pool.json");
   const persistFleet = deps.persistFleet ?? saveFleet;
-  const getBalance = deps.getBalanceHbar ?? ((id) => fetchMirrorBalanceHbar(mirrorUrl, id));
+  const getBalance = deps.getBalanceHbar ?? ((id) => getBalanceHbar(mirrorUrl, id));
   const readLedger = deps.readLedger ?? ((topicId) => readAllTopicValues(mirrorUrl, topicId, LedgerEvent.parse));
   const readResolutions =
     deps.readResolutions ?? ((topicId) => readAllTopicValues(mirrorUrl, topicId, Resolution.parse));
