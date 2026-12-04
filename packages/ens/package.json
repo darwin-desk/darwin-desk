@@ -2,5 +2,9 @@
   "name": "@darwin/ens",
   "private": true,
   "type": "module",
-  "exports": "./src/index.ts"
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@darwin/shared": "workspace:*",
+    "viem": "^2.58.8"
+  }
 }
