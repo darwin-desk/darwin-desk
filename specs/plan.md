@@ -41,7 +41,7 @@ gh issue comment <N> --repo $R --body "Blocked by #<M>: <reason>"
 
 - Pull before every push (`git pull --rebase`) to avoid conflicts on `main`.
 - Spike results go in the spike folder's `README.md` **and** as a short comment on the issue, so the task that depends on it can start.
-- Board view: https://github.com/hazarkasap/darwin-desk/issues · milestones: https://github.com/hazarkasap/darwin-desk/milestones
+- Board view: https://github.com/darwin-desk/darwin-desk/issues · milestones: https://github.com/darwin-desk/darwin-desk/milestones
 
 ## Milestones and tasks
 
