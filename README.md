@@ -7,7 +7,7 @@ Built at [ETHGlobal Agentic Markets 2026](https://ethglobal.com/events/agenticma
 ## Live deployment (testnet)
 
 - **API (24/7):** https://darwin-api.45.147.46.18.sslip.io (`GET /v1/fleet`, `/v1/stats`, `/v1/trader/decisions`, `/v1/lineage`, `/v1/ens/profile?name=...`)
-- **Web panel:** _Vercel URL — updated when panel deploy finishes_
+- **Web panel:** https://darwin-desk.vercel.app/
 - **ENSv2 parent (Sepolia):** `darwin-desk-s3-5bf212.eth` (agents: `news`, `flow`, `control`)
 
 ## The problem
