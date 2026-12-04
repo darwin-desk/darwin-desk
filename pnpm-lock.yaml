@@ -238,7 +238,29 @@ importers:
         specifier: workspace:*
         version: link:../../packages/shared
 
-  apps/trader: {}
+  apps/trader:
+    dependencies:
+      '@darwin/ens':
+        specifier: workspace:*
+        version: link:../../packages/ens
+      '@darwin/hedera':
+        specifier: workspace:*
+        version: link:../../packages/hedera
+      '@darwin/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      '@darwin/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      '@hiero-ledger/sdk':
+        specifier: 2.90.1
+        version: 2.90.1
+      viem:
+        specifier: ^2.58.8
+        version: 2.58.8(typescript@7.0.2)(zod@4.6.7)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   apps/web:
     dependencies:

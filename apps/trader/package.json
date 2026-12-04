@@ -2,5 +2,14 @@
   "name": "@darwin/trader",
   "private": true,
   "type": "module",
-  "exports": "./src/index.ts"
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@darwin/ens": "workspace:*",
+    "@darwin/hedera": "workspace:*",
+    "@darwin/sdk": "workspace:*",
+    "@darwin/shared": "workspace:*",
+    "@hiero-ledger/sdk": "2.90.1",
+    "viem": "^2.58.8",
+    "zod": "^4.6.7"
+  }
 }
