@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Client } from "@hiero-ledger/sdk";
 import type { Genome, LineageEvent } from "@darwin/shared";
 import { createApp } from "./app.ts";
-import { createEvolutionRunner } from "./evolution.ts";
+import { createEvolutionRunner, nextEvolutionDelayMs } from "./evolution.ts";
 import { loadFleet, saveFleet, type Fleet } from "./fleet.ts";
 
 const baseGenome: Genome = {
@@ -231,6 +231,25 @@ test("createEvolutionRunner persists period streaks and retires lowest-fitness a
       second.retirements.map((r) => r.agent),
       ["control"],
     );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("nextEvolutionDelayMs waits out the interval since the last recorded run", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "darwin-evo-delay-"));
+  const fleetFile = join(dir, "fleet.json");
+  const hour = 3_600_000;
+  try {
+    // No state file yet: run now.
+    assert.equal(await nextEvolutionDelayMs(fleetFile, 2 * hour), 0);
+    const lastRunAt = Date.parse("2026-12-05T10:00:00Z");
+    await writeFile(
+      join(dir, "evolution-state.json"),
+      JSON.stringify({ periodsByAgent: {}, lowestStreakByAgent: {}, lastRunAt: new Date(lastRunAt).toISOString() }),
+    );
+    assert.equal(await nextEvolutionDelayMs(fleetFile, 2 * hour, lastRunAt + 30 * 60_000), 90 * 60_000);
+    assert.equal(await nextEvolutionDelayMs(fleetFile, 2 * hour, lastRunAt + 3 * hour), 0);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

@@ -6,7 +6,7 @@ import { createHederaClient, readHederaEnv } from "@darwin/hedera";
 import { RECONCILE_DELAY_MS, reconcileAgentLedger } from "@darwin/runway";
 import { Signal } from "@darwin/shared";
 import { createApp } from "./app.ts";
-import { createEvolutionRunner } from "./evolution.ts";
+import { createEvolutionRunner, nextEvolutionDelayMs } from "./evolution.ts";
 import { fleetPath, loadFleet, readLatestSignal } from "./fleet.ts";
 
 const DEFAULT_FACILITATOR_URL = "https://api.testnet.blocky402.com";
@@ -89,10 +89,11 @@ const reconcileFleet = async (): Promise<void> => {
 };
 void reconcileFleet();
 
-// SPEC.md §4.3: one generation check every two hours (retire / birth / lineage);
-// POST /v1/evolution/run still triggers one on demand.
+// SPEC.md §4.3: one generation check every two hours (retire / birth / lineage), timed
+// from the last recorded run so a restart does not postpone it; POST
+// /v1/evolution/run still triggers one on demand.
 if (runEvolution) {
-  setInterval(() => {
+  const generation = (): void => {
     runEvolution()
       .then((result) =>
         console.log(
@@ -100,8 +101,10 @@ if (runEvolution) {
             `${result.retirements.length} retired, birth ${result.birth ? result.birth.record.name : "none"}`,
         ),
       )
-      .catch((error) => console.error("[evolution]", error instanceof Error ? error.message : error));
-  }, EVOLUTION_INTERVAL_MS);
+      .catch((error) => console.error("[evolution]", error instanceof Error ? error.message : error))
+      .finally(() => setTimeout(generation, EVOLUTION_INTERVAL_MS));
+  };
+  setTimeout(generation, await nextEvolutionDelayMs(path, EVOLUTION_INTERVAL_MS));
 }
 
 const port = Number(process.env.PORT ?? 4021);
