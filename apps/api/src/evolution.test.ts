@@ -170,6 +170,12 @@ test("createEvolutionRunner persists period streaks and retires lowest-fitness a
   const fleetFile = join(dir, "fleet.json");
   const fleet = makeFleet();
   fleet.agents[0]!.record.mode = "BALANCED";
+  // A third agent without resolutions keeps the fleet above MIN_FLEET after control retires.
+  fleet.agents.push({
+    record: { ...fleet.agents[0]!.record, name: "flow", ensName: "flow.darwin-test.eth", hederaAccountId: "0.0.5003" },
+    keys: { accountId: "0.0.5003", privateKey: "33".repeat(32), evmAddress: `0x${"33".repeat(20)}` },
+    ledgerTopicId: "0.0.2003",
+  });
   await saveFleet(fleetFile, fleet);
 
   const runner = createEvolutionRunner({
