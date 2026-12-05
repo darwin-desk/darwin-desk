@@ -1,7 +1,8 @@
 // Wires T17's evolution planner and executor into POST /v1/evolution/run.
 // Reads live balances, HCS ledgers and resolutions, persists fleet & streak
 // state to data/, updates ENS when configured, and strips private keys from
-// the HTTP response.
+// the HTTP response. GET /v1/evolution/preview runs the same planning step and
+// stops before anything is written.
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -65,6 +66,22 @@ export interface EvolutionRunResponse {
   publishedTxIds: string[];
 }
 
+export interface EvolutionPreview {
+  fitnessByAgent: Record<string, number>;
+  lowestEligibleAgent: string | null;
+  retirements: { agent: string; balanceHbar: number; fitness: number; reason: string }[];
+  // The mutated gene is drawn at random when the run executes, so the preview names only the parent.
+  birth: { child: string; parent: string; parentFitness: number; generation: number } | null;
+  rejectedBirth: LineageEventType | null;
+  /** When the scheduled generation check fires next; null when none is scheduled. */
+  nextRunAt: string | null;
+}
+
+export interface EvolutionRunner {
+  run: () => Promise<EvolutionRunResponse>;
+  preview: () => Promise<EvolutionPreview>;
+}
+
 export interface EvolutionRunnerDeps {
   fleet: Fleet;
   fleetFilePath: string;
@@ -75,6 +92,8 @@ export interface EvolutionRunnerDeps {
   ensParentName?: string;
   config?: EvolutionConfig;
   now?: () => Date;
+  nextScheduledRunAt?: () => Date | null;
+  random?: () => number;
   // Injectable seams for unit tests (defaults use live Mirror Node, Hedera, ENS and data/).
   getBalanceHbar?: (accountId: string) => Promise<number>;
   readLedger?: (topicId: string) => Promise<LedgerEventType[]>;
@@ -177,7 +196,7 @@ function tryReadEnsWriter(): {
   }
 }
 
-export function createEvolutionRunner(deps: EvolutionRunnerDeps): () => Promise<EvolutionRunResponse> {
+export function createEvolutionRunner(deps: EvolutionRunnerDeps): EvolutionRunner {
   const mirrorUrl = (deps.mirrorUrl ?? DEFAULT_MIRROR_URL).replace(/\/+$/, "");
   const publicApiUrl = deps.publicApiUrl?.trim() || DEFAULT_PUBLIC_API_URL;
   const dataDir = dirname(deps.fleetFilePath);
@@ -188,10 +207,100 @@ export function createEvolutionRunner(deps: EvolutionRunnerDeps): () => Promise<
   const readLedger = deps.readLedger ?? ((topicId) => readAllTopicValues(mirrorUrl, topicId, LedgerEvent.parse));
   const readResolutions =
     deps.readResolutions ?? ((topicId) => readAllTopicValues(mirrorUrl, topicId, Resolution.parse));
+  const ensWriter = deps.markEnsRetired || deps.publishEnsChild ? null : tryReadEnsWriter();
+
+  // Reads only, so the preview can share it with the run and plan from the same inputs.
+  const planGeneration = async () => {
+    const aliveEntries = deps.fleet.agents.filter((a) => a.record.status === "alive");
+    const [state, resolutions, pool] = await Promise.all([
+      readEvolutionState(statePath),
+      deps.fleet.resolutionsTopicId ? readResolutions(deps.fleet.resolutionsTopicId) : Promise.resolve([]),
+      deps.availablePoolCount ? Promise.resolve(null) : readAccountPool(poolPath),
+    ]);
+
+    const resolutionsByAgent = new Map<string, ResolutionType[]>();
+    for (const r of resolutions) {
+      if (!r.committed) continue;
+      const list = resolutionsByAgent.get(r.agent) ?? [];
+      list.push(r);
+      resolutionsByAgent.set(r.agent, list);
+    }
+
+    const candidates: EvolutionCandidate[] = await Promise.all(
+      aliveEntries.map(async (entry) => {
+        const [balanceHbar, events] = await Promise.all([
+          getBalance(entry.record.hederaAccountId),
+          readLedger(entry.ledgerTopicId),
+        ]);
+        const agentResolutions = resolutionsByAgent.get(entry.record.name) ?? [];
+        const brier =
+          agentResolutions.length > 0
+            ? agentResolutions.reduce(
+                // Re-scored from the recorded move (packages/shared scoring.ts).
+                (sum, r) => sum + brierScore(r.confidence, isCorrect(r.direction, r.change)),
+                0,
+              ) / agentResolutions.length
+            : NEUTRAL_BRIER;
+        return {
+          record: entry.record,
+          balanceHbar,
+          summary: summarize(events),
+          brier,
+          periodsActive: (state.periodsByAgent[entry.record.name] ?? 0) + 1,
+          resolvedSignals: agentResolutions.length,
+          consecutiveLowestPeriods: state.lowestStreakByAgent[entry.record.name] ?? 0,
+        };
+      }),
+    );
+
+    // If data/account-pool.json exists, respect its exact capacity (including empty -> BIRTH_REJECTED).
+    // When no pool file exists, allow on-demand testnet account creation up to FLEET_CAP.
+    const availablePoolCount = deps.availablePoolCount
+      ? await deps.availablePoolCount()
+      : pool !== null
+        ? pool.length
+        : Math.max(0, (deps.config?.fleetCap ?? FLEET_CAP) - aliveEntries.length);
+
+    const nowDate = deps.now?.() ?? new Date();
+    const plan = planEvolutionGeneration({
+      candidates,
+      existingNames: deps.fleet.agents.map((a) => a.record.name),
+      parentDomain: inferParentDomain(deps.fleet, deps.ensParentName ?? ensWriter?.parentName),
+      availablePoolCount,
+      config: deps.config,
+      now: nowDate,
+      random: deps.random,
+    });
+    return { aliveEntries, state, pool, candidates, plan, nowDate };
+  };
+
+  const preview = async (): Promise<EvolutionPreview> => {
+    const { plan } = await planGeneration();
+    return {
+      fitnessByAgent: plan.fitnessByAgent,
+      lowestEligibleAgent: plan.lowestEligibleAgent,
+      retirements: plan.retirements.map((r) => ({
+        agent: r.agent.name,
+        balanceHbar: r.balanceHbar,
+        fitness: r.fitness,
+        reason: r.reason,
+      })),
+      birth: plan.birth
+        ? {
+            child: plan.birth.childEnsName,
+            parent: plan.birth.parent.ensName,
+            parentFitness: plan.birth.parentFitness,
+            generation: plan.birth.generation,
+          }
+        : null,
+      rejectedBirth: plan.rejectedBirth,
+      nextRunAt: deps.nextScheduledRunAt?.()?.toISOString() ?? null,
+    };
+  };
 
   let inFlight = false;
 
-  return async (): Promise<EvolutionRunResponse> => {
+  const run = async (): Promise<EvolutionRunResponse> => {
     const lineageTopicId = deps.fleet.lineageTopicId;
     if (!lineageTopicId) {
       throw new Error("lineage topic not configured in data/fleet.json");
@@ -202,68 +311,7 @@ export function createEvolutionRunner(deps: EvolutionRunnerDeps): () => Promise<
     inFlight = true;
 
     try {
-      const aliveEntries = deps.fleet.agents.filter((a) => a.record.status === "alive");
-      const [state, resolutions, pool] = await Promise.all([
-        readEvolutionState(statePath),
-        deps.fleet.resolutionsTopicId ? readResolutions(deps.fleet.resolutionsTopicId) : Promise.resolve([]),
-        deps.availablePoolCount ? Promise.resolve(null) : readAccountPool(poolPath),
-      ]);
-
-      const resolutionsByAgent = new Map<string, ResolutionType[]>();
-      for (const r of resolutions) {
-        if (!r.committed) continue;
-        const list = resolutionsByAgent.get(r.agent) ?? [];
-        list.push(r);
-        resolutionsByAgent.set(r.agent, list);
-      }
-
-      const candidates: EvolutionCandidate[] = await Promise.all(
-        aliveEntries.map(async (entry) => {
-          const [balanceHbar, events] = await Promise.all([
-            getBalance(entry.record.hederaAccountId),
-            readLedger(entry.ledgerTopicId),
-          ]);
-          const agentResolutions = resolutionsByAgent.get(entry.record.name) ?? [];
-          const brier =
-            agentResolutions.length > 0
-              ? agentResolutions.reduce(
-                  // Re-scored from the recorded move (packages/shared scoring.ts).
-                  (sum, r) => sum + brierScore(r.confidence, isCorrect(r.direction, r.change)),
-                  0,
-                ) / agentResolutions.length
-              : NEUTRAL_BRIER;
-          return {
-            record: entry.record,
-            balanceHbar,
-            summary: summarize(events),
-            brier,
-            periodsActive: (state.periodsByAgent[entry.record.name] ?? 0) + 1,
-            resolvedSignals: agentResolutions.length,
-            consecutiveLowestPeriods: state.lowestStreakByAgent[entry.record.name] ?? 0,
-          };
-        }),
-      );
-
-      const ensWriter = deps.markEnsRetired || deps.publishEnsChild ? null : tryReadEnsWriter();
-      const parentDomain = inferParentDomain(deps.fleet, deps.ensParentName ?? ensWriter?.parentName);
-
-      // If data/account-pool.json exists, respect its exact capacity (including empty -> BIRTH_REJECTED).
-      // When no pool file exists, allow on-demand testnet account creation up to FLEET_CAP.
-      const availablePoolCount = deps.availablePoolCount
-        ? await deps.availablePoolCount()
-        : pool !== null
-          ? pool.length
-          : Math.max(0, (deps.config?.fleetCap ?? FLEET_CAP) - aliveEntries.length);
-
-      const nowDate = deps.now?.() ?? new Date();
-      const plan = planEvolutionGeneration({
-        candidates,
-        existingNames: deps.fleet.agents.map((a) => a.record.name),
-        parentDomain,
-        availablePoolCount,
-        config: deps.config,
-        now: nowDate,
-      });
+      const { aliveEntries, state, pool, candidates, plan, nowDate } = await planGeneration();
 
       const allocateAccount =
         deps.allocateAccount ??
@@ -400,4 +448,6 @@ export function createEvolutionRunner(deps: EvolutionRunnerDeps): () => Promise<
       inFlight = false;
     }
   };
+
+  return { run, preview };
 }
