@@ -141,6 +141,9 @@ export const TraderDecision = z.object({
   action: z.enum(["BUY_SIGNAL", "SKIP_SIGNAL", "VERIFY_FAILED", "TRADE", "NO_TRADE"]),
   seller: z.string().nullable(),
   rationaleHash: z.string().nullable(),
+  // Plain-text reason code with its numbers, readable on HashScan (e.g.
+  // "FEE_EXCEEDS_EDGE expected=0.15% fee=0.30%"); optional for older messages.
+  reason: z.string().optional(),
   signalsUsed: z.array(z.string()),
   claimCheck: ClaimCheck.nullable(),
   txId: z.string().nullable(),

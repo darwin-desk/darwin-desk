@@ -137,6 +137,10 @@ export function buildVerifyFailedDecision(options: {
     action: "VERIFY_FAILED",
     seller: options.seller,
     rationaleHash: null,
+    // claimed/recomputed; the full ClaimCheck is in the same message.
+    reason:
+      `CLAIM_MISMATCH netPnl=${options.claimCheck.claimed.netPnl}/${options.claimCheck.recomputed.netPnl} ` +
+      `accuracy=${Math.round(options.claimCheck.claimed.accuracy * 100)}%/${Math.round(options.claimCheck.recomputed.accuracy * 100)}%`,
     signalsUsed: [],
     claimCheck: options.claimCheck,
     txId: null,

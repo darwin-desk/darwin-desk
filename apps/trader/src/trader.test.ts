@@ -344,7 +344,7 @@ test("runTraderCycle drops a trade whose expected gain does not beat the pool fe
   const result = await runTraderCycle({
     discoverAndVerify: async () => [{ verified: true, profile: makeProfile("news", 0.01), check, eventCount: 5 }],
     mirrorUrl: "https://unused.example",
-    sellerBetas: new Map([["news", betaFromHistory(11, 6)]]), // ~65%
+    sellerBetas: new Map([["news", betaFromHistory(11, 6)]]), // 12 / 19 = 63%
     exploration: createExplorationBudget(0.5, new Date("2026-12-04T04:00:00Z")),
     expectedMoveFor: async () => 0.005,
     feeFraction: 0.003,
@@ -372,6 +372,8 @@ test("runTraderCycle drops a trade whose expected gain does not beat the pool fe
   assert.equal(result.swap, null);
   assert.deepEqual(published.map((d) => d.action), ["BUY_SIGNAL", "NO_TRADE"]);
   assert.equal(result.exploration.spentHbar, 0.01);
+  // Readable on HashScan without the rationale: 63% on a 0.5% move expects 0.13%.
+  assert.match(published[1]!.reason ?? "", /^FEE_EXCEEDS_EDGE expected=0\.13% fee=0\.30% accuracy=63\.16% /);
 });
 
 test("quoteSwapForProposal guards HBAR/SAUCE balances and sizes SAUCE_TO_HBAR in 6-decimal SAUCE", async () => {
