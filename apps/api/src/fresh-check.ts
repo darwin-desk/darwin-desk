@@ -24,6 +24,7 @@ import { hbarToTinybars } from "./pricing.ts";
 
 export const FRESH_CHECK_URL = "https://hbar402.vercel.app/api/v1/hbar-spot";
 export const FRESH_CHECK_ACTION = "fresh check hbar402 hbar-spot";
+export const FRESH_CHECK_TIMEOUT_ACTION = "fresh check hbar402 (timeout after payment)";
 export const FRESH_CHECK_TIMEOUT_MS = 5_000;
 // A signal is stale once HBAR/USD has moved more than 3% from its reference price:
 // signals run for a 15 min horizon, and HBAR rarely moves 3% in that time, so a
@@ -42,8 +43,16 @@ export interface FreshCheckDeps {
   runwayCalls: (agent: FleetAgent) => Promise<number>;
   /** The unpaid 402: what hbar402 asks for, in HBAR, and to whom. */
   quote: (signal: AbortSignal) => Promise<{ amount: number; payTo: string }>;
-  /** Pays at most `amount` from the agent's own account; usd is undefined when the body has none. */
-  pay: (agent: FleetAgent, amount: number, signal: AbortSignal) => Promise<{ txId: string | undefined; usd: number | undefined }>;
+  /**
+   * Pays at most `amount` from the agent's own account; usd is undefined when the body
+   * has none. onSent fires once the signed payment is about to be sent.
+   */
+  pay: (
+    agent: FleetAgent,
+    amount: number,
+    signal: AbortSignal,
+    onSent: () => void,
+  ) => Promise<{ txId: string | undefined; usd: number | undefined }>;
   publish: (agent: FleetAgent, event: LedgerEvent) => Promise<void>;
   now: () => Date;
 }
@@ -66,6 +75,8 @@ export function createFreshCheck(deps: FreshCheckDeps): FreshCheck {
     const intentId = `fresh_${saleTxId}`;
     const abort = AbortSignal.timeout(FRESH_CHECK_TIMEOUT_MS);
     let marginalCost = 0;
+    let sent = false;
+    let unverified: LedgerEvent | null = null;
     try {
       const [runway, quote] = await Promise.all([deps.runwayCalls(agent), deps.quote(abort)]);
       const request = { intentId, vendor: quote.payTo, amount: quote.amount, expectedBenefit: record.price };
@@ -88,7 +99,16 @@ export function createFreshCheck(deps: FreshCheckDeps): FreshCheck {
       }
       // Counted before paying: a payment that times out may still have settled.
       shields.set(record.name, recordSpend(state, request, day));
-      const paid = await deps.pay(agent, quote.amount, abort);
+      // Prepared now, published only if the call fails after the payment went out: it
+      // may have settled, so the cost is counted (no tx id, never reconciled).
+      unverified = {
+        ...buildCostEvent({ ...common, settled: quote.amount, txId: "-", actionTaken: FRESH_CHECK_TIMEOUT_ACTION }),
+        tx_id: null,
+        reconciliation: "UNVERIFIED",
+      };
+      const paid = await deps.pay(agent, quote.amount, abort, () => {
+        sent = true;
+      });
       if (paid.txId === undefined) throw new Error("hbar402 did not settle");
       marginalCost = quote.amount;
       await deps.publish(agent, buildCostEvent({ ...common, settled: quote.amount, txId: paid.txId, actionTaken: FRESH_CHECK_ACTION }));
@@ -102,6 +122,12 @@ export function createFreshCheck(deps: FreshCheckDeps): FreshCheck {
       return { status: stale ? "stale" : "fresh", stale, marginalCost };
     } catch (error) {
       console.warn(`[fresh check ${record.name}] unavailable:`, error instanceof Error ? error.message : error);
+      if (sent && marginalCost === 0 && unverified !== null) {
+        marginalCost = unverified.settled;
+        await deps.publish(agent, unverified).catch((publishError: unknown) =>
+          console.error(`[fresh check ${record.name}] cost not recorded:`, publishError instanceof Error ? publishError.message : publishError),
+        );
+      }
       return { status: "unavailable", stale: false, marginalCost };
     }
   };
@@ -125,8 +151,8 @@ export function hbar402Deps(mirrorUrl: string): Pick<FreshCheckDeps, "runwayCall
       if (hbar === undefined) throw new Error("hbar402 offers no HBAR payment");
       return { amount: Number(hbar.amount) / 1e8, payTo: hbar.payTo };
     },
-    async pay(agent, amount, signal) {
-      const buyer = createBuyer(agent.keys, { maxTinybarPerPayment: hbarToTinybars(amount) });
+    async pay(agent, amount, signal, onSent) {
+      const buyer = createBuyer(agent.keys, { maxTinybarPerPayment: hbarToTinybars(amount), onPaymentCreated: onSent });
       const purchase = await buyer.buy<{ usd?: unknown }>(FRESH_CHECK_URL, { signal });
       const usd = purchase.body?.usd;
       return { txId: purchase.txId, usd: typeof usd === "number" && usd > 0 ? usd : undefined };

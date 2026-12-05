@@ -23,6 +23,8 @@ export interface BuyerOptions {
    * HBAR is not a default x402 asset: the buyer opts in with this cap.
    */
   maxTinybarPerPayment: string;
+  /** Called once a signed payment exists, i.e. just before it is sent; after that it may settle. */
+  onPaymentCreated?: () => void;
 }
 
 export interface Purchase<T = unknown> {
@@ -55,6 +57,10 @@ export function createBuyer(keys: BuyerKeys, options: BuyerOptions): Buyer {
       allowedAssets: [{ network: NETWORK, asset: HBAR, maxAmountPerPayment: options.maxTinybarPerPayment }],
     },
   });
+  if (options.onPaymentCreated) {
+    const notify = options.onPaymentCreated;
+    client.onAfterPaymentCreation(async () => notify());
+  }
   const fetchWithPayment = wrapFetchWithPayment(fetch, client);
   const http = new x402HTTPClient(client);
 
