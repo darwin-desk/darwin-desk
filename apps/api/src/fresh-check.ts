@@ -25,7 +25,14 @@ import { hbarToTinybars } from "./pricing.ts";
 export const FRESH_CHECK_URL = "https://hbar402.vercel.app/api/v1/hbar-spot";
 export const FRESH_CHECK_ACTION = "fresh check hbar402 hbar-spot";
 export const FRESH_CHECK_TIMEOUT_ACTION = "fresh check hbar402 (timeout after payment)";
-export const FRESH_CHECK_TIMEOUT_MS = 5_000;
+// Before the payment goes out (the quote and the unpaid 402), a slow hbar402 only
+// costs the check, so it is cut short to keep the buyer's delivery quick.
+export const FRESH_CHECK_QUOTE_TIMEOUT_MS = 5_000;
+// Once the signed payment is sent, hbar402 answers only after the facilitator settles
+// on chain; the first live check (5 Dec, 20:06 UTC) settled 5.1 s in, just past a
+// single 5 s limit, and left a paid check without its tx id. Waiting longer costs
+// delivery time but keeps the settled payment provable.
+export const FRESH_CHECK_SETTLE_TIMEOUT_MS = 15_000;
 // A signal is stale once HBAR/USD has moved more than 3% from its reference price:
 // signals run for a 15 min horizon, and HBAR rarely moves 3% in that time, so a
 // move this large means the market the signal read is gone.
@@ -73,7 +80,11 @@ export function createFreshCheck(deps: FreshCheckDeps): FreshCheck {
     const ts = deps.now().toISOString();
     const day = ts.slice(0, 10);
     const intentId = `fresh_${saleTxId}`;
-    const abort = AbortSignal.timeout(FRESH_CHECK_TIMEOUT_MS);
+    const controller = new AbortController();
+    const abort = controller.signal;
+    const timeoutAfter = (ms: number) =>
+      setTimeout(() => controller.abort(new Error(`hbar402 timed out after ${ms} ms`)), ms);
+    let timer = timeoutAfter(FRESH_CHECK_QUOTE_TIMEOUT_MS);
     let marginalCost = 0;
     let sent = false;
     let unverified: LedgerEvent | null = null;
@@ -108,6 +119,8 @@ export function createFreshCheck(deps: FreshCheckDeps): FreshCheck {
       };
       const paid = await deps.pay(agent, quote.amount, abort, () => {
         sent = true;
+        clearTimeout(timer);
+        timer = timeoutAfter(FRESH_CHECK_SETTLE_TIMEOUT_MS);
       });
       if (paid.txId === undefined) throw new Error("hbar402 did not settle");
       marginalCost = quote.amount;
@@ -129,6 +142,8 @@ export function createFreshCheck(deps: FreshCheckDeps): FreshCheck {
         );
       }
       return { status: "unavailable", stale: false, marginalCost };
+    } finally {
+      clearTimeout(timer);
     }
   };
 }
