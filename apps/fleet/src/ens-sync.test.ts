@@ -170,3 +170,14 @@ test("planAgentRecords writes asOfSeq into the metrics record, the control claim
   assert.equal(inflated.asOfSeq, 412);
   assert.equal(compareClaims(inflated, { ...actualClaim, asOfSeq: 412 }).status, "VERIFY_FAILED");
 });
+
+test("planAgentRecords plans no agent records for a retired agent", () => {
+  const plan = planAgentRecords(
+    { record: { ...baseRecord, status: "retired" }, ledgerTopicId: "0.0.2002" },
+    { parentName: "darwin.eth", publicApiUrl: "http://localhost:4021", agentAddress, actualClaim },
+  );
+
+  assert.deepEqual(plan.agentRecords, {});
+  assert.deepEqual(diffRecords(plan.agentRecords, { [ENS_KEYS.price]: "0.01 HBAR" }).changed, {});
+  assert.equal(plan.treasuryRecords[ENS_KEYS.status], "retired");
+});

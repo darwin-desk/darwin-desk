@@ -84,7 +84,10 @@ export function planAgentRecords(
   const metrics = record.name === "control" || record.role === "control"
     ? inflatedClaimForControl(options.actualClaim)
     : options.actualClaim;
-  const agentRecords: AgentRecordsInput = { price: record.price, mode: record.mode, metrics };
+  // A retired agent keeps the price, claim and mode it retired with; only the treasury
+  // records (status among them) stay in sync.
+  const retired = record.status === "retired";
+  const agentRecords: AgentRecordsInput = retired ? {} : { price: record.price, mode: record.mode, metrics };
 
   return {
     subname: subnameFor(record.name, options.parentName),
@@ -92,7 +95,7 @@ export function planAgentRecords(
     treasury,
     agent: agentRecords,
     treasuryRecords: encodeTreasuryRecords(treasury),
-    agentRecords: encodeAgentRecords(agentRecords),
+    agentRecords: retired ? {} : encodeAgentRecords(agentRecords),
   };
 }
 
@@ -190,7 +193,8 @@ async function main(): Promise<void> {
     );
     const treasuryDiff = diffRecords(plan.treasuryRecords, profile.raw);
     const agentDiff = diffRecords(plan.agentRecords, profile.raw);
-    const needsGas = gasBalance < MIN_AGENT_GAS;
+    // Gas pays for the agent's own writes; with none planned there is nothing to fund.
+    const needsGas = Object.keys(plan.agentRecords).length > 0 && gasBalance < MIN_AGENT_GAS;
 
     if (dryRun) {
       console.log(
