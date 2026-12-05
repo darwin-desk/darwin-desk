@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Fleet } from "./fleet.ts";
-import { agentNameFromPath, counterpartyType, hbarToTinybars, quoteFor, signalHash } from "./pricing.ts";
-import type { Signal } from "@darwin/shared";
+import { agentNameFromPath, autoPrice, counterpartyType, hbarToTinybars, quoteFor, signalHash } from "./pricing.ts";
+import { buildCostEvent, buildSaleEvent } from "@darwin/runway";
+import type { LedgerEvent, Mode, Signal } from "@darwin/shared";
 
 const fleet: Fleet = {
   signalsTopicId: "0.0.1000",
@@ -88,4 +89,77 @@ test("quoteFor prices the agent and expires 60 s later", () => {
   assert.equal(quote.price, 0.01);
   assert.equal(quote.unit, "HBAR");
   assert.equal(quote.expiresAt, "2026-12-04T12:01:00.000Z");
+});
+
+// One completed two-hour period (10:00-12:00) with a given production cost and
+// one sale, plus a costly event in the running period that must be ignored.
+const NOW = new Date("2026-12-04T12:30:00Z");
+function ledger(cost: number): LedgerEvent[] {
+  const common = { agent: "news.darwin.eth", runwayCalls: 0, mode: "BALANCED" as Mode };
+  return [
+    buildCostEvent({ ...common, intentId: "c1", vendor: "0.0.9000", estimated: cost, cap: cost, settled: cost, txId: "0.0.5001@1", ts: "2026-12-04T10:10:00Z" }),
+    buildSaleEvent({
+      ...common,
+      intentId: "s1",
+      counterparty: "0.0.7777",
+      counterpartyType: "EXTERNAL",
+      quoted: 0.01,
+      authorized: 0.01,
+      settled: 0.01,
+      marginalCost: 0,
+      allocatedFixedCost: 0,
+      stale: false,
+      txId: "0.0.7777@1",
+      ts: "2026-12-04T11:00:00Z",
+    }),
+    buildCostEvent({ ...common, intentId: "c2", vendor: "0.0.9000", estimated: 1, cap: 1, settled: 1, txId: "0.0.5001@2", ts: "2026-12-04T12:10:00Z" }),
+  ];
+}
+
+function agentWith(mode: Mode, pricePolicy: "demand" | "fixed" = "demand") {
+  const agent = fleet.agents[0];
+  return { ...agent, record: { ...agent.record, mode, genome: { ...agent.record.genome, pricePolicy } } };
+}
+
+test("autoPrice leaves a fixed-price agent alone even at a loss", () => {
+  assert.equal(autoPrice(agentWith("BALANCED", "fixed"), ledger(0.05), NOW, "reprice_x"), null);
+  assert.equal(autoPrice(agentWith("SURVIVAL", "fixed"), ledger(0.05), NOW, "reprice_x"), null);
+});
+
+test("autoPrice keeps the price when it covers the cost per sale", () => {
+  assert.equal(autoPrice(agentWith("BALANCED"), ledger(0.004), NOW, "reprice_x"), null);
+  assert.equal(autoPrice(agentWith("SURPLUS"), ledger(0.004), NOW, "reprice_x"), null);
+});
+
+test("autoPrice reprices a loss to cost times one plus the target margin and records LOSS_MAKING", () => {
+  const change = autoPrice(agentWith("BALANCED"), ledger(0.05), NOW, "reprice_x");
+  assert.equal(change?.price, 0.06);
+  assert.deepEqual(change?.event, {
+    intent_id: "reprice_x",
+    agent: "news.darwin.eth",
+    direction: "INBOUND_SALE",
+    counterparty: "0.0.5001",
+    counterparty_type: "INTERNAL",
+    quoted: 0.01,
+    authorized: 0.06,
+    settled: 0,
+    unit: "HBAR",
+    marginal_cost: 0,
+    allocated_fixed_cost: 0.05,
+    net_margin: 0.01 - 0.05,
+    reconciliation: "LOSS_MAKING",
+    action_taken: "AUTO_REPRICE 0.01 -> 0.06",
+    runway_calls: 0,
+    mode: "BALANCED",
+    tx_id: null,
+    ts: "2026-12-04T12:30:00.000Z",
+  });
+});
+
+test("autoPrice in SURVIVAL prices at cost, recording LOSS_MAKING only when the old price was below it", () => {
+  const below = autoPrice(agentWith("SURVIVAL"), ledger(0.05), NOW, "reprice_x");
+  assert.equal(below?.price, 0.05);
+  assert.equal(below?.event?.action_taken, "AUTO_REPRICE 0.01 -> 0.05");
+  assert.equal(below?.event?.mode, "SURVIVAL");
+  assert.deepEqual(autoPrice(agentWith("SURVIVAL"), ledger(0.004), NOW, "reprice_x"), { price: 0.004, event: null });
 });

@@ -147,9 +147,15 @@ export interface RevenueSummary {
   sales: number; // counted INBOUND_SALE events
 }
 
-// No money moved (BLOCKED, REPLAY) or the settled amount is unproven (MISMATCH);
-// PAID_NOT_DELIVERED still counts, because the payment did settle.
-const UNCOUNTED: ReadonlySet<Reconciliation> = new Set<Reconciliation>(["BLOCKED", "REPLAY", "MISMATCH"]);
+// No money moved (BLOCKED, REPLAY, the LOSS_MAKING reprice marker) or the settled
+// amount is unproven (MISMATCH); PAID_NOT_DELIVERED still counts, because the
+// payment did settle.
+const UNCOUNTED: ReadonlySet<Reconciliation> = new Set<Reconciliation>([
+  "BLOCKED",
+  "REPLAY",
+  "MISMATCH",
+  "LOSS_MAKING",
+]);
 
 // Collapse append-only HCS ledger events to the latest record per intent_id:
 // reconciliation re-publishes a sale or cost with its new state, so each intent
@@ -160,6 +166,36 @@ export function latestByIntent(events: readonly LedgerEvent[]): LedgerEvent[] {
     map.set(event.intent_id, event);
   }
   return [...map.values()];
+}
+
+export const PERIOD_MS = 2 * 60 * 60_000;
+
+// Completed periods (fixed windows of periodMs, oldest first) from the agent's
+// first counted event up to the one before nowMs; empty windows count as
+// periods with no cost and no sales. An intent sits in the period it was first
+// recorded in: reconciliation re-publishes it later with a newer ts.
+export function ledgerPeriods(events: readonly LedgerEvent[], nowMs: number, periodMs = PERIOD_MS): Period[] {
+  const firstTs = new Map<string, number>();
+  for (const event of events) {
+    if (!firstTs.has(event.intent_id)) firstTs.set(event.intent_id, Date.parse(event.ts));
+  }
+  const current = Math.floor(nowMs / periodMs);
+  const costTiny = new Map<number, number>();
+  const sales = new Map<number, number>();
+  let first = current;
+  for (const event of latestByIntent(events)) {
+    if (UNCOUNTED.has(event.reconciliation)) continue;
+    const index = Math.floor(firstTs.get(event.intent_id)! / periodMs);
+    if (index >= current) continue;
+    first = Math.min(first, index);
+    if (event.direction === "INBOUND_SALE") sales.set(index, (sales.get(index) ?? 0) + 1);
+    else costTiny.set(index, (costTiny.get(index) ?? 0) + Math.round(event.settled / TINYBAR));
+  }
+  const periods: Period[] = [];
+  for (let index = first; index < current; index++) {
+    periods.push({ productionCost: fromTinybars(costTiny.get(index) ?? 0), sales: sales.get(index) ?? 0 });
+  }
+  return periods;
 }
 
 // Average settled cost per counted outbound call; with no calls yet there is no

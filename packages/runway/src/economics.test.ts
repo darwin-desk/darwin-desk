@@ -15,6 +15,7 @@ import {
   classifyCounterparty,
   expectedSales,
   fixedCostPerSale,
+  ledgerPeriods,
   planForMode,
   repriceOnLoss,
   runwayCalls,
@@ -330,4 +331,30 @@ test("average cost per call counts each paid intent once and skips blocked ones"
   ];
   assert.equal(averageCostPerCall(events), 0.003);
   assert.equal(averageCostPerCall([]), 0);
+});
+
+test("ledgerPeriods buckets counted events into completed periods by first ts, empty ones included", () => {
+  const hour = 60 * 60_000;
+  const cost = (intentId: string, settled: number, at: string): LedgerEvent =>
+    buildCostEvent({ intentId, agent: "a", vendor: "0.0.9", estimated: settled, cap: settled, settled, runwayCalls: 0, mode: "BALANCED", txId: "0.0.9@1", ts: at });
+  const sale = (intentId: string, at: string): LedgerEvent =>
+    buildSaleEvent({ intentId, agent: "a", counterparty: "0.0.7", counterpartyType: "EXTERNAL", quoted: 0.01, authorized: 0.01, settled: 0.01, marginalCost: 0, allocatedFixedCost: 0, stale: false, runwayCalls: 0, mode: "BALANCED", txId: "0.0.7@1", ts: at });
+  const events = [
+    cost("c1", 0.001, "2026-12-04T06:10:00Z"),
+    sale("s1", "2026-12-04T07:59:00Z"),
+    // Reconciled after the period ended: still counts in 06:00-08:00.
+    { ...cost("c1", 0.001, "2026-12-04T06:10:00Z"), reconciliation: "MATCH" as const, ts: "2026-12-04T08:01:00Z" },
+    { ...cost("b1", 0.5, "2026-12-04T06:20:00Z"), reconciliation: "BLOCKED" as const },
+    { ...sale("r1", "2026-12-04T07:00:00Z"), reconciliation: "LOSS_MAKING" as const },
+    cost("c2", 0.003, "2026-12-04T10:30:00Z"),
+    // The running period (12:00-14:00) is left out.
+    cost("c3", 0.009, "2026-12-04T12:05:00Z"),
+  ];
+  const now = Date.parse("2026-12-04T12:30:00Z");
+  assert.deepEqual(ledgerPeriods(events, now, 2 * hour), [
+    { productionCost: 0.001, sales: 1 },
+    { productionCost: 0, sales: 0 },
+    { productionCost: 0.003, sales: 0 },
+  ]);
+  assert.deepEqual(ledgerPeriods([], now), []);
 });

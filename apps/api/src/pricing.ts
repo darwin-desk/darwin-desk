@@ -2,7 +2,15 @@
 // classification and hashing. No I/O, no clocks, no network.
 
 import { createHash } from "node:crypto";
-import type { Quote, Signal } from "@darwin/shared";
+import {
+  amountsEqual,
+  buildRepriceEvent,
+  fixedCostPerSale,
+  ledgerPeriods,
+  repriceOnLoss,
+  survivalPrice,
+} from "@darwin/runway";
+import type { LedgerEvent, Quote, Signal } from "@darwin/shared";
 import type { Fleet, FleetAgent } from "./fleet.ts";
 
 // One HBAR is 1e8 tinybars; x402 amounts are integer strings in atomic units.
@@ -39,4 +47,43 @@ export function quoteFor(agent: FleetAgent, now: Date): Quote {
     unit: "HBAR",
     expiresAt: new Date(now.getTime() + 60_000).toISOString(),
   };
+}
+
+// SPEC.md §5 pricing after a sale. Marginal cost is 0: no fresh check is paid per
+// sale yet. A fixed-price agent (control) never moves; SURVIVAL prices at cost,
+// other modes reprice only on a loss. The LOSS_MAKING event is written only when
+// the old price was below cost; null means the price stays.
+export function autoPrice(
+  agent: FleetAgent,
+  events: readonly LedgerEvent[],
+  now: Date,
+  intentId: string,
+): { price: number; event: LedgerEvent | null } | null {
+  const { record } = agent;
+  if (record.genome.pricePolicy === "fixed") return null;
+  const fixedCost = fixedCostPerSale(ledgerPeriods(events, now.getTime()));
+  const loss = repriceOnLoss({
+    currentPrice: record.price,
+    marginalCost: 0,
+    fixedCostPerSale: fixedCost,
+    targetMargin: record.genome.targetMargin,
+  });
+  const price = record.mode === "SURVIVAL" ? survivalPrice(0, fixedCost) : loss.price;
+  if (amountsEqual(price, record.price)) return null;
+  const event = loss.lossMaking
+    ? buildRepriceEvent({
+        intentId,
+        agent: record.ensName,
+        agentAccountId: record.hederaAccountId,
+        oldPrice: record.price,
+        newPrice: price,
+        marginalCost: 0,
+        allocatedFixedCost: fixedCost,
+        actionTaken: `AUTO_REPRICE ${record.price} -> ${price}`,
+        runwayCalls: 0,
+        mode: record.mode,
+        ts: now.toISOString(),
+      })
+    : null;
+  return { price, event };
 }

@@ -2,7 +2,7 @@
 // plus the agent's Hedera keys and ledger topic. Never committed (data/ is
 // gitignored), never returned to clients — publicFleet strips the keys.
 
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { AgentRecord, type AgentRecord as AgentRecordType, type Signal } from "@darwin/shared";
 import type { AgentKeys } from "@darwin/hedera";
@@ -54,6 +54,19 @@ export async function loadFleet(path: string): Promise<Fleet | null> {
 export async function saveFleet(path: string, fleet: Fleet): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, `${JSON.stringify(fleet, null, 2)}\n`, { mode: 0o600 });
+}
+
+// Read-modify-write of one agent's price only, so the fleet process's mode writes
+// to the same file survive; write then rename, so no reader sees half a file.
+export async function saveAgentPrice(path: string, name: string, price: number): Promise<void> {
+  const onDisk = JSON.parse(await readFile(path, "utf8")) as {
+    agents: { record: { name: string; status: string; price: number } }[];
+  };
+  for (const entry of onDisk.agents) {
+    if (entry.record.name === name && entry.record.status === "alive") entry.record.price = price;
+  }
+  await writeFile(`${path}.tmp`, `${JSON.stringify(onDisk, null, 2)}\n`, { mode: 0o600 });
+  await rename(`${path}.tmp`, path);
 }
 
 export function findAgent(fleet: Fleet, name: string): FleetAgent | undefined {
