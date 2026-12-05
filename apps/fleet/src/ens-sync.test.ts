@@ -156,3 +156,17 @@ test("the claim ens-sync writes equals the buyer's recompute of the same ledger"
   const control: AgentRecord = { ...baseRecord, name: "control", ensName: "control.darwin.eth", role: "control" };
   assert.equal(compareClaims(claimFor(control, ledger), recomputeClaim(ledger)).status, "VERIFY_FAILED");
 });
+
+test("planAgentRecords writes asOfSeq into the metrics record, the control claim included", () => {
+  const plan = (record: AgentRecord) =>
+    planAgentRecords(
+      { record, ledgerTopicId: "0.0.2002" },
+      { parentName: "darwin.eth", publicApiUrl: "http://localhost:4021", agentAddress, actualClaim: { ...actualClaim, asOfSeq: 412 } },
+    ).agentRecords[ENS_KEYS.metrics]!;
+
+  assert.equal(plan(baseRecord), JSON.stringify({ ...actualClaim, asOfSeq: 412 }));
+  const control: AgentRecord = { ...baseRecord, name: "control", ensName: "control.darwin.eth", role: "control" };
+  const inflated = parseMetrics(plan(control))!;
+  assert.equal(inflated.asOfSeq, 412);
+  assert.equal(compareClaims(inflated, { ...actualClaim, asOfSeq: 412 }).status, "VERIFY_FAILED");
+});

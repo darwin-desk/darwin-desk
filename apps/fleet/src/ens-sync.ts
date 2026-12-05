@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflatedClaimForControl } from "./control.ts";
-import { readTopicJson } from "@darwin/hedera";
+import { readTopicJson, type TopicMessage } from "@darwin/hedera";
 import {
   AgentRecord,
   LedgerEvent,
@@ -115,12 +115,16 @@ export function diffRecords(
   return { changed, unchanged };
 }
 
-async function readAllTopic<T>(mirrorUrl: string, topicId: string, parse: (value: unknown) => T): Promise<T[]> {
-  const items: T[] = [];
+async function readAllTopic<T>(
+  mirrorUrl: string,
+  topicId: string,
+  parse: (value: unknown) => T,
+): Promise<TopicMessage<T>[]> {
+  const items: TopicMessage<T>[] = [];
   let afterSequence: number | undefined;
   for (;;) {
     const page = await readTopicJson(mirrorUrl, topicId, parse, { afterSequence, limit: 100 });
-    items.push(...page.map((message) => message.value));
+    items.push(...page);
     if (page.length < 100) return items;
     const last = page[page.length - 1];
     if (!last || last.sequenceNumber === afterSequence) return items;
@@ -146,7 +150,7 @@ async function main(): Promise<void> {
   // Buyers score accuracy from the resolutions topic (packages/ens verify.ts); a claim
   // computed without it reads 0% and fails every check once signals resolve.
   const resolutions = fleet.resolutionsTopicId
-    ? await readAllTopic(mirrorUrl, fleet.resolutionsTopicId, (value) => value as ResolutionSample)
+    ? (await readAllTopic(mirrorUrl, fleet.resolutionsTopicId, (value) => value as ResolutionSample)).map((m) => m.value)
     : [];
 
   const publicClient = createEnsPublicClient(env.rpcUrl);
@@ -163,7 +167,7 @@ async function main(): Promise<void> {
 
     // Derive independently of the cached fleet evmAddress field.
     const agentAddress = privateKeyToAccount(normalizePrivateKey(entry.keys.privateKey)).address;
-    const [profile, ledgerEvents, gasBalance] = await Promise.all([
+    const [profile, ledger, gasBalance] = await Promise.all([
       readAgentProfile(publicClient, record.name, env.parentName),
       readAllTopic(mirrorUrl, entry.ledgerTopicId, (value) => LedgerEvent.parse(value)),
       publicClient.getBalance({ address: agentAddress }),
@@ -174,9 +178,14 @@ async function main(): Promise<void> {
         parentName: env.parentName,
         publicApiUrl,
         agentAddress,
-        actualClaim: recomputeClaim(ledgerEvents, {
-          resolutions: resolutions.filter((r) => r.agent === record.name),
-        }),
+        // Pinned to the last ledger message read, so buyers recompute up to the same point.
+        actualClaim: {
+          ...recomputeClaim(
+            ledger.map((m) => m.value),
+            { resolutions: resolutions.filter((r) => r.agent === record.name) },
+          ),
+          ...(ledger.length > 0 ? { asOfSeq: ledger[ledger.length - 1]!.sequenceNumber } : {}),
+        },
       },
     );
     const treasuryDiff = diffRecords(plan.treasuryRecords, profile.raw);
