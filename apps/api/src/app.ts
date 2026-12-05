@@ -4,6 +4,7 @@
 
 import express from "express";
 import { timingSafeEqual } from "node:crypto";
+import { readdir, readFile } from "node:fs/promises";
 import type { Client } from "@hiero-ledger/sdk";
 import { HTTPFacilitatorClient } from "@x402/core/server";
 import { decodePaymentSignatureHeader, type HTTPRequestContext, type RoutesConfig } from "@x402/core/http";
@@ -169,6 +170,17 @@ export function createApp(deps: AppDeps): express.Express {
       agents: deps.fleet.agents.filter((agent) => agent.record.status === "alive").length,
       uptimeSeconds: Math.floor(process.uptime()),
     });
+  });
+
+  // Darwin Lab (apps/lab): the newest results/lab-<date>.json, served as written for the panel.
+  app.get("/v1/lab", async (_req, res) => {
+    const dir = new URL("../../lab/results/", import.meta.url);
+    const files = (await readdir(dir).catch(() => [] as string[])).filter((f) => /^lab-.+\.json$/.test(f)).sort();
+    if (files.length === 0) {
+      res.status(404).json({ error: "no lab result yet" });
+      return;
+    }
+    res.type("application/json").send(await readFile(new URL(files.at(-1)!, dir), "utf8"));
   });
 
   // Admin routes: without a configured token they stay disabled (503), and the
