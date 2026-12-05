@@ -197,6 +197,9 @@ importers:
       '@darwin/ens':
         specifier: workspace:*
         version: link:../../packages/ens
+      '@darwin/fleet':
+        specifier: workspace:*
+        version: link:../fleet
       '@darwin/hedera':
         specifier: workspace:*
         version: link:../../packages/hedera

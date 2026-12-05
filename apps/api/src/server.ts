@@ -2,11 +2,13 @@
 // facilitator list, and serves the routes from app.ts.
 
 import { resolve } from "node:path";
-import { createHederaClient, readHederaEnv } from "@darwin/hedera";
+import { fleetShieldPolicy } from "@darwin/fleet";
+import { createHederaClient, publishJson, readHederaEnv } from "@darwin/hedera";
 import { RECONCILE_DELAY_MS, reconcileAgentLedger } from "@darwin/runway";
 import { Signal } from "@darwin/shared";
 import { createApp } from "./app.ts";
 import { createEvolutionRunner, nextEvolutionDelayMs } from "./evolution.ts";
+import { createFreshCheck, hbar402Deps } from "./fresh-check.ts";
 import { fleetPath, loadFleet, readLatestSignal } from "./fleet.ts";
 
 const DEFAULT_FACILITATOR_URL = "https://api.testnet.blocky402.com";
@@ -56,6 +58,15 @@ const app = createApp({
   traderControlPath: resolve(root, "data", "trader-control.json"),
   runEvolution: evolution?.run,
   previewEvolution: evolution?.preview,
+  // Same shield policy as the fleet's model calls; this process holds its own shield state.
+  freshCheck: createFreshCheck({
+    ...hbar402Deps(env.mirrorUrl),
+    policy: fleetShieldPolicy(env.operatorId),
+    publish: async (agent, event) => {
+      await publishJson(hedera, agent.ledgerTopicId, event);
+    },
+    now: () => new Date(),
+  }),
 });
 
 // SPEC.md §5 reconciliation: this process writes every sale to the ledgers, so it also

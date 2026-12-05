@@ -16,6 +16,7 @@ import { buildSaleEvent, readAllLedgerEvents } from "@darwin/runway";
 import { findAgent, publicFleet, saveAgentPrice, type Fleet, type FleetAgent } from "./fleet.ts";
 import { registerReadRoutes } from "./reads.ts";
 import { readTraderControl, updateTraderControl } from "./trader-control.ts";
+import type { FreshCheck } from "./fresh-check.ts";
 import { agentNameFromPath, autoPrice, counterpartyType, hbarToTinybars, quoteFor, signalHash } from "./pricing.ts";
 
 const NETWORK = "hedera:testnet";
@@ -45,6 +46,8 @@ export interface AppDeps {
   traderControlPath?: string;
   /** data/fleet.json; with mirrorUrl, enables the price change after each sale (SPEC.md §5). */
   fleetFilePath?: string;
+  /** Per-sale fresh check (fresh-check.ts); unset means no check and no marginal cost. */
+  freshCheck?: FreshCheck;
   now?: () => Date;
 }
 
@@ -96,13 +99,13 @@ export function createApp(deps: AppDeps): express.Express {
 
   // One reprice at a time, so two quick sales cannot both write fleet.json.
   let repricing: Promise<void> = Promise.resolve();
-  const repriceAfterSale = (agent: FleetAgent, saleTxId: string): void => {
+  const repriceAfterSale = (agent: FleetAgent, saleTxId: string, marginalCost: number): void => {
     const { fleetFilePath, mirrorUrl } = deps;
     if (fleetFilePath === undefined || mirrorUrl === undefined) return;
     repricing = repricing
       .then(async () => {
         const events = await readAllLedgerEvents(mirrorUrl, agent.ledgerTopicId);
-        const change = autoPrice(agent, events, now(), `reprice_${saleTxId}`);
+        const change = autoPrice(agent, events, now(), `reprice_${saleTxId}`, marginalCost);
         if (change === null) return;
         if (change.event !== null) await publishJson(deps.hedera, agent.ledgerTopicId, change.event);
         const old = agent.record.price;
@@ -113,7 +116,7 @@ export function createApp(deps: AppDeps): express.Express {
       .catch((error) => console.error(`[price ${agent.record.name}]`, error instanceof Error ? error.message : error));
   };
 
-  const saleEvent = (agent: FleetAgent, payer: string, txId: string, ts: string): LedgerEvent =>
+  const saleEvent = (agent: FleetAgent, payer: string, txId: string, ts: string, marginalCost = 0): LedgerEvent =>
     buildSaleEvent({
       intentId: txId,
       agent: agent.record.ensName,
@@ -122,7 +125,7 @@ export function createApp(deps: AppDeps): express.Express {
       quoted: agent.record.price,
       authorized: agent.record.price,
       settled: agent.record.price,
-      marginalCost: 0,
+      marginalCost,
       allocatedFixedCost: 0,
       stale: false,
       runwayCalls: 0,
@@ -348,9 +351,11 @@ export function createApp(deps: AppDeps): express.Express {
       }
       // The fleet commits the hash to `signals` before it writes the signal file.
       const hash = signalHash(signal);
-      await publishJson(deps.hedera, agent.ledgerTopicId, saleEvent(agent, payer, settlement.transaction, ts));
-      res.status(200).json({ signal, commitment: hash, txId: settlement.transaction });
-      repriceAfterSale(agent, settlement.transaction);
+      // Paid after settlement and before delivery; a stale signal is still delivered, flagged.
+      const check = (await deps.freshCheck?.(agent, hash, settlement.transaction)) ?? { status: "skipped", stale: false, marginalCost: 0 };
+      await publishJson(deps.hedera, agent.ledgerTopicId, saleEvent(agent, payer, settlement.transaction, ts, check.marginalCost));
+      res.status(200).json({ signal, commitment: hash, txId: settlement.transaction, stale: check.stale, freshCheck: check.status });
+      repriceAfterSale(agent, settlement.transaction, check.marginalCost);
     } catch (error) {
       console.error("signal delivery failed after settlement:", error instanceof Error ? error.message : error);
       await publishSwallowing(agent, paidNotDelivered(agent, payer, settlement.transaction, ts));

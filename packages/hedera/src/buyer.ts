@@ -37,7 +37,8 @@ export interface Purchase<T = unknown> {
 }
 
 export interface Buyer {
-  buy<T = unknown>(url: string): Promise<Purchase<T>>;
+  /** init carries e.g. an AbortSignal; it applies to both the unpaid and the paid request. */
+  buy<T = unknown>(url: string, init?: RequestInit): Promise<Purchase<T>>;
 }
 
 export function createBuyer(keys: BuyerKeys, options: BuyerOptions): Buyer {
@@ -58,8 +59,8 @@ export function createBuyer(keys: BuyerKeys, options: BuyerOptions): Buyer {
   const http = new x402HTTPClient(client);
 
   return {
-    async buy<T>(url: string): Promise<Purchase<T>> {
-      const response = await fetchWithPayment(url);
+    async buy<T>(url: string, init?: RequestInit): Promise<Purchase<T>> {
+      const response = await fetchWithPayment(url, init);
       const result = await http.processResponse(response);
       // On a settled payment the header is the facilitator's SettleResponse;
       // a 402 carries the PaymentRequired declaration, which has no tx id.

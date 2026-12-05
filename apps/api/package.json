@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@darwin/ens": "workspace:*",
+    "@darwin/fleet": "workspace:*",
     "@darwin/hedera": "workspace:*",
     "@darwin/runway": "workspace:*",
     "@darwin/shared": "workspace:*",

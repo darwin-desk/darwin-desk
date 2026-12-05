@@ -10,6 +10,7 @@ import {
   repriceOnLoss,
   survivalPrice,
 } from "@darwin/runway";
+import { HBAR402_PAY_TO } from "@darwin/fleet";
 import type { LedgerEvent, Quote, Signal } from "@darwin/shared";
 import type { Fleet, FleetAgent } from "./fleet.ts";
 
@@ -49,26 +50,29 @@ export function quoteFor(agent: FleetAgent, now: Date): Quote {
   };
 }
 
-// SPEC.md §5 pricing after a sale. Marginal cost is 0: no fresh check is paid per
-// sale yet. A fixed-price agent (control) never moves; SURVIVAL prices at cost,
-// other modes reprice only on a loss. The LOSS_MAKING event is written only when
-// the old price was below cost; null means the price stays.
+// SPEC.md §5 pricing after a sale. marginalCost is this sale's fresh check; past
+// fresh checks (paid to hbar402) are left out of the periods' production cost, or
+// they would be counted twice. A fixed-price agent (control) never moves; SURVIVAL
+// prices at cost, other modes reprice only on a loss. The LOSS_MAKING event is
+// written only when the old price was below cost; null means the price stays.
 export function autoPrice(
   agent: FleetAgent,
   events: readonly LedgerEvent[],
   now: Date,
   intentId: string,
+  marginalCost: number,
 ): { price: number; event: LedgerEvent | null } | null {
   const { record } = agent;
   if (record.genome.pricePolicy === "fixed") return null;
-  const fixedCost = fixedCostPerSale(ledgerPeriods(events, now.getTime()));
+  const production = events.filter((e) => !(e.direction === "OUTBOUND_COST" && e.counterparty === HBAR402_PAY_TO));
+  const fixedCost = fixedCostPerSale(ledgerPeriods(production, now.getTime()));
   const loss = repriceOnLoss({
     currentPrice: record.price,
-    marginalCost: 0,
+    marginalCost,
     fixedCostPerSale: fixedCost,
     targetMargin: record.genome.targetMargin,
   });
-  const price = record.mode === "SURVIVAL" ? survivalPrice(0, fixedCost) : loss.price;
+  const price = record.mode === "SURVIVAL" ? survivalPrice(marginalCost, fixedCost) : loss.price;
   if (amountsEqual(price, record.price)) return null;
   const event = loss.lossMaking
     ? buildRepriceEvent({
@@ -77,7 +81,7 @@ export function autoPrice(
         agentAccountId: record.hederaAccountId,
         oldPrice: record.price,
         newPrice: price,
-        marginalCost: 0,
+        marginalCost,
         allocatedFixedCost: fixedCost,
         actionTaken: `AUTO_REPRICE ${record.price} -> ${price}`,
         runwayCalls: 0,
