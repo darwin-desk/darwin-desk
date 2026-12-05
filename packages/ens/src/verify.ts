@@ -3,7 +3,7 @@
 // `VERIFY_FAILED` to the HCS `decisions` topic on mismatch beyond tolerance.
 
 import { randomUUID } from "node:crypto";
-import { publishJson, readTopicJson } from "@darwin/hedera";
+import { publishJson, readTopicJson, type TopicMessage } from "@darwin/hedera";
 import { summarize, UNCOUNTED } from "@darwin/runway";
 import {
   Claim,
@@ -23,6 +23,10 @@ import type { EnsAgentProfile } from "./records.ts";
 export type HederaClient = Parameters<typeof publishJson>[0];
 
 export const DEFAULT_CLAIM_TOLERANCE = 0.05;
+// How much of the ledger a pinned claim may leave out, timed from the first message
+// after asOfSeq: enough for ens-sync's minute and a Sepolia confirmation, too short
+// for a seller to keep pointing at an older, better-looking moment.
+export const MAX_CLAIM_LAG_MS = 10 * 60_000;
 
 export const ZERO_CLAIM: ClaimType = {
   netPnl: 0,
@@ -129,6 +133,7 @@ export function buildVerifyFailedDecision(options: {
   claimCheck: ClaimCheckType;
   id?: string;
   ts?: string;
+  reason?: string;
 }): TraderDecisionType {
   return TraderDecision.parse({
     id: options.id ?? `verify_${Date.now()}_${randomUUID().slice(0, 8)}`,
@@ -138,6 +143,7 @@ export function buildVerifyFailedDecision(options: {
     rationaleHash: null,
     // claimed/recomputed; the full ClaimCheck is in the same message.
     reason:
+      options.reason ??
       `CLAIM_MISMATCH netPnl=${options.claimCheck.claimed.netPnl}/${options.claimCheck.recomputed.netPnl} ` +
       `accuracy=${Math.round(options.claimCheck.claimed.accuracy * 100)}%/${Math.round(options.claimCheck.recomputed.accuracy * 100)}%`,
     signalsUsed: [],
@@ -151,12 +157,12 @@ async function readAllTopicJson<T>(
   topicId: string,
   parse: (input: unknown) => T,
   pageSize = 100,
-): Promise<T[]> {
-  const items: T[] = [];
+): Promise<TopicMessage<T>[]> {
+  const items: TopicMessage<T>[] = [];
   let afterSequence: number | undefined;
   while (true) {
     const page = await readTopicJson(mirrorUrl, topicId, parse, { afterSequence, limit: pageSize });
-    for (const msg of page) items.push(msg.value);
+    items.push(...page);
     if (page.length < pageSize) break;
     const last = page[page.length - 1];
     if (!last || last.sequenceNumber === afterSequence) break;
@@ -180,7 +186,7 @@ export interface VerifyAgentClaimOptions {
   hederaClient?: HederaClient;
   now?: () => Date;
   /** Dependency injection hooks for pure tests. */
-  readLedger?: (topicId: string) => Promise<LedgerEventType[]>;
+  readLedger?: (topicId: string) => Promise<TopicMessage<LedgerEventType>[]>;
   readResolutions?: (topicId: string) => Promise<ResolutionSample[]>;
   publishDecision?: (decision: TraderDecisionType) => Promise<{ sequenceNumber: number; txId: string }>;
 }
@@ -199,10 +205,12 @@ export interface VerifyAgentClaimResult {
 export async function verifyAgentClaim(options: VerifyAgentClaimOptions): Promise<VerifyAgentClaimResult> {
   const tolerance = options.tolerance ?? DEFAULT_CLAIM_TOLERANCE;
   const { profile } = options;
+  const now = options.now?.() ?? new Date();
 
   let check: ClaimCheckType;
   let eventCount = 0;
   let reason: string | undefined;
+  let staleReason: string | undefined;
 
   if (!profile.metrics) {
     reason = `missing or malformed ENS metrics record for ${profile.ensName}`;
@@ -223,23 +231,40 @@ export async function verifyAgentClaim(options: VerifyAgentClaimOptions): Promis
   } else {
     const readLedger =
       options.readLedger ?? ((topicId: string) => readAllTopicJson(options.mirrorUrl, topicId, (x) => LedgerEvent.parse(x)));
-    const events = await readLedger(profile.ledgerTopicId);
-    eventCount = events.length;
+    const messages = await readLedger(profile.ledgerTopicId);
+    const { asOfSeq } = profile.metrics;
+    const pinned = asOfSeq === undefined ? messages : messages.filter((m) => m.sequenceNumber <= asOfSeq);
+    eventCount = pinned.length;
 
     let resolutions: ResolutionSample[] = [];
     if (options.resolutionsTopicId) {
       const readRes =
         options.readResolutions ??
-        ((topicId: string) => readAllTopicJson(options.mirrorUrl, topicId, parseResolutionSample));
+        (async (topicId: string) =>
+          (await readAllTopicJson(options.mirrorUrl, topicId, parseResolutionSample)).map((m) => m.value));
       const allResolutions = await readRes(options.resolutionsTopicId);
       resolutions = allResolutions.filter(
         (r) => !r.agent || r.agent === profile.label || r.agent === profile.ensName,
       );
     }
 
-    const recomputed = recomputeClaim(events, { resolutions });
-    check = compareClaims(profile.metrics, recomputed, tolerance);
-    if (check.status === "VERIFY_FAILED") {
+    const recomputed = recomputeClaim(pinned.map((m) => m.value), { resolutions });
+    check = compareClaims(profile.metrics, asOfSeq === undefined ? recomputed : { ...recomputed, asOfSeq }, tolerance);
+
+    // Staleness is timed from the first message the claim leaves out, not from asOfSeq
+    // itself: a quiet seller pinned to its newest message covers the whole ledger.
+    if (asOfSeq !== undefined) {
+      const leftOut = messages.find((m) => m.sequenceNumber > asOfSeq);
+      if (!messages.some((m) => m.sequenceNumber === asOfSeq)) {
+        staleReason = `STALE_CLAIM asOfSeq=${asOfSeq} is not on the ledger`;
+      } else if (leftOut && now.getTime() - Number(leftOut.consensusTimestamp) * 1000 > MAX_CLAIM_LAG_MS) {
+        staleReason = `STALE_CLAIM asOfSeq=${asOfSeq} leaves out ledger messages from seq ${leftOut.sequenceNumber} on, older than ${MAX_CLAIM_LAG_MS / 60_000} min`;
+      }
+    }
+    if (staleReason) {
+      reason = staleReason;
+      check = { ...check, status: "VERIFY_FAILED" };
+    } else if (check.status === "VERIFY_FAILED") {
       reason = `ENS claim mismatch beyond tolerance (${tolerance}) for ${profile.ensName}`;
     }
   }
@@ -251,7 +276,8 @@ export async function verifyAgentClaim(options: VerifyAgentClaimOptions): Promis
   const decision = buildVerifyFailedDecision({
     seller: profile.ensName,
     claimCheck: check,
-    ts: (options.now?.() ?? new Date()).toISOString(),
+    ts: now.toISOString(),
+    ...(staleReason ? { reason: staleReason } : {}),
   });
 
   let decisionTxId: string | undefined;
