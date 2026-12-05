@@ -136,7 +136,8 @@ test("compareClaims verifies within tolerance and rejects inflated control-agent
 test("verifyAgentClaim returns VERIFIED without publishing when HCS matches ENS", async () => {
   const published: TraderDecisionType[] = [];
   const result = await verifyAgentClaim({
-    profile: makeProfile({ metrics: { netPnl: 0.1, accuracy: 0, runwayCalls: 20, externalBuyers: 1 } }),
+    // A ledger with sales only has no cost to carry the runway.
+    profile: makeProfile({ metrics: { netPnl: 0.1, accuracy: 0, runwayCalls: 0, externalBuyers: 1 } }),
     mirrorUrl: "https://unused.example",
     readLedger: async () => [makeEvent({ settled: 0.1, counterparty: "0.0.2001", counterparty_type: "EXTERNAL", runway_calls: 20 })],
     publishDecision: async (d) => {
@@ -227,4 +228,42 @@ test("recomputeClaim re-scores accuracy from the recorded move, not the publishe
     ],
   });
   assert.equal(claim.accuracy, 0.5);
+});
+
+test("recomputeClaim takes runway from the latest cost, not from later sales or reprice markers", () => {
+  const cost = makeEvent({ intent_id: "c1", direction: "OUTBOUND_COST", settled: 0.001, runway_calls: 2061 });
+  const sale = makeEvent({ intent_id: "s1", runway_calls: 0 });
+  const lossMaking = makeEvent({
+    intent_id: "p1",
+    counterparty_type: "INTERNAL",
+    settled: 0,
+    reconciliation: "LOSS_MAKING",
+    tx_id: null,
+    runway_calls: 0,
+  });
+  // A reader a minute later sees more events; the runway must not flip to 0.
+  assert.equal(recomputeClaim([cost]).runwayCalls, 2061);
+  assert.equal(recomputeClaim([cost, sale]).runwayCalls, 2061);
+  assert.equal(recomputeClaim([cost, sale, lossMaking]).runwayCalls, 2061);
+  assert.equal(recomputeClaim([sale, lossMaking]).runwayCalls, 0);
+  assert.equal(recomputeClaim([cost, sale, lossMaking], { runwayCallsOverride: 7 }).runwayCalls, 7);
+});
+
+test("recomputeClaim counts blocked and replayed costs for runway only", () => {
+  const cost = makeEvent({ intent_id: "c1", direction: "OUTBOUND_COST", settled: 0.001, runway_calls: 2061 });
+  const blocked = makeEvent({
+    intent_id: "b1",
+    direction: "OUTBOUND_COST",
+    settled: 0,
+    reconciliation: "BLOCKED",
+    tx_id: null,
+    runway_calls: 2060,
+  });
+  const replay = makeEvent({ ...blocked, intent_id: "r1", reconciliation: "REPLAY" });
+  const sale = makeEvent({ intent_id: "s1", runway_calls: 0 });
+
+  const atBlocked = recomputeClaim([cost, blocked, replay]);
+  assert.equal(atBlocked.runwayCalls, 2060);
+  assert.equal(atBlocked.netPnl, -0.001);
+  assert.equal(recomputeClaim([cost, blocked, replay, sale]).runwayCalls, 2060);
 });

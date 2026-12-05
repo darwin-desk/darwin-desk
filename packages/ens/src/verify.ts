@@ -4,7 +4,7 @@
 
 import { randomUUID } from "node:crypto";
 import { publishJson, readTopicJson } from "@darwin/hedera";
-import { summarize } from "@darwin/runway";
+import { summarize, UNCOUNTED } from "@darwin/runway";
 import {
   Claim,
   ClaimCheck,
@@ -15,7 +15,6 @@ import {
   type Claim as ClaimType,
   type ClaimCheck as ClaimCheckType,
   type LedgerEvent as LedgerEventType,
-  type Reconciliation,
   type TraderDecision as TraderDecisionType,
 } from "@darwin/shared";
 import { listLiveAgents, readAgentProfile, readAgentProfileByName, type EnsPublicClient } from "./client.ts";
@@ -31,9 +30,6 @@ export const ZERO_CLAIM: ClaimType = {
   runwayCalls: 0,
   externalBuyers: 0,
 };
-
-// Matches packages/runway/src/economics.ts: no money moved or unproven settlement.
-const UNCOUNTED: ReadonlySet<Reconciliation> = new Set<Reconciliation>(["BLOCKED", "REPLAY", "MISMATCH"]);
 
 export interface ResolutionSample {
   agent?: string;
@@ -55,7 +51,10 @@ export function recomputeClaim(events: LedgerEventType[], options?: RecomputeCla
   const externalBuyers = new Set<string>();
   let latestRunwayCalls = 0;
   for (const event of events) {
-    latestRunwayCalls = event.runway_calls;
+    // Only costs carry the agent's runway; sales and reprice markers write 0, and
+    // taking the last event of any kind made the claim flip between readers.
+    // Blocked and replayed costs carry the real runway, so they count here.
+    if (event.direction === "OUTBOUND_COST") latestRunwayCalls = event.runway_calls;
     if (UNCOUNTED.has(event.reconciliation)) continue;
     if (event.direction === "INBOUND_SALE" && event.counterparty_type === "EXTERNAL") {
       externalBuyers.add(event.counterparty);
