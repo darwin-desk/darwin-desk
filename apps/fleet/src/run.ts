@@ -28,7 +28,6 @@ import {
   runwayCalls,
   selectMode,
   summarize,
-  type ShieldPolicy,
   type ShieldState,
 } from "@darwin/runway";
 import {
@@ -41,6 +40,7 @@ import {
 import { buildControlPrompt, modelForTier } from "./control.ts";
 import { buildFlowPrompt, fetchPoolTransfers, summarizePoolFlow } from "./flow.ts";
 import { modeNetProfit } from "./mode.ts";
+import { fleetShieldPolicy } from "./shield.ts";
 import { buildPrompt, parseHeadlines, ruleSignal, signalHash, toLlmSignal, toSignal } from "./signal.ts";
 
 // Key-free; CoinDesk and Cointelegraph feeds refused connections from our network.
@@ -55,8 +55,7 @@ if (!geminiKey) throw new Error("Set GEMINI_API_KEY");
 const MODEL_COST_HBAR: Record<Genome["modelTier"], number> = { rules: 0, cheap: 0.001, strong: 0.004 };
 
 const env = readHederaEnv();
-// Model calls are the only outbound spend, and only to the treasury.
-const SHIELD: ShieldPolicy = { perCallLimit: 0.01, dailyLimit: 2, allowedVendors: [env.operatorId] };
+const SHIELD = fleetShieldPolicy(env.operatorId);
 
 interface FleetAgent {
   record: AgentRecordType;
