@@ -189,11 +189,18 @@ async function tick(agent: FleetAgent): Promise<number> {
       );
       paid = true;
     } else {
+      const replay = verdict.decision === "REPLAY";
       const reason = verdict.decision === "BLOCK" ? verdict.reason : "REPLAY";
+      // A REPLAY gets its own intent id so it never lands on the paid call's record.
       await publishJson(
         client,
         agent.ledgerTopicId,
-        buildBlockedCostEvent({ ...common, outcome: verdict.decision === "REPLAY" ? "REPLAY" : "BLOCKED", reason }),
+        buildBlockedCostEvent({
+          ...common,
+          ...(replay ? { intentId: `replay_${request.intentId}` } : {}),
+          outcome: replay ? "REPLAY" : "BLOCKED",
+          reason,
+        }),
       );
       console.warn(`[${record.name}] model call refused by the spend shield: ${reason}`);
     }
