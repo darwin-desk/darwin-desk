@@ -159,10 +159,15 @@ export const UNCOUNTED: ReadonlySet<Reconciliation> = new Set<Reconciliation>([
 
 // Collapse append-only HCS ledger events to the latest record per intent_id:
 // reconciliation re-publishes a sale or cost with its new state, so each intent
-// counts once, in its latest state.
+// counts once, in its latest state. A BLOCKED or REPLAY event moves no money, so
+// it never replaces a record that settled: anyone writing one under a paid
+// intent's id would otherwise erase that cost.
 export function latestByIntent(events: readonly LedgerEvent[]): LedgerEvent[] {
   const map = new Map<string, LedgerEvent>();
   for (const event of events) {
+    const previous = map.get(event.intent_id);
+    const refused = event.reconciliation === "BLOCKED" || event.reconciliation === "REPLAY";
+    if (refused && previous !== undefined && previous.settled > 0) continue;
     map.set(event.intent_id, event);
   }
   return [...map.values()];
