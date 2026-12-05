@@ -93,6 +93,9 @@ export const Claim = z.object({
   accuracy: unit,
   runwayCalls: z.number().int().nonnegative(),
   externalBuyers: z.number().int().nonnegative(),
+  // HCS ledger sequence number the claim was computed up to; a buyer recomputes up to
+  // the same message, so events landing after the ENS write do not fail the check.
+  asOfSeq: z.number().int().positive().optional(),
 });
 
 export const ClaimCheck = z.object({
