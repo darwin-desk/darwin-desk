@@ -100,6 +100,8 @@ export interface TraderCycleResult {
   exploration: ExplorationBudget;
 }
 
+const pct = (n: number): string => `${(n * 100).toFixed(2)}%`;
+
 export async function runTraderCycle(options: TraderCycleOptions): Promise<TraderCycleResult> {
   const now = options.now ?? (() => new Date());
   const decisions: TraderDecisionType[] = [];
@@ -162,6 +164,10 @@ export async function runTraderCycle(options: TraderCycleOptions): Promise<Trade
         action: "SKIP_SIGNAL",
         seller: v.profile.ensName,
         rationaleHash: rationaleHash(skipReason ?? "missing ENS price record"),
+        reason:
+          price === null
+            ? "NO_PRICE"
+            : `EXPLORATION_BUDGET spent=${exploration.spentHbar} daily=${exploration.dailyHbar} HBAR price=${price} HBAR`,
         signalsUsed: [],
         claimCheck: v.check,
         txId: null,
@@ -185,6 +191,7 @@ export async function runTraderCycle(options: TraderCycleOptions): Promise<Trade
       action: "BUY_SIGNAL",
       seller: v.profile.ensName,
       rationaleHash: rationaleHash(`exploration purchase at ${bought.price} HBAR`),
+      reason: `EXPLORATION price=${bought.price} HBAR accuracy=${pct(betaAccuracy(beta))}`,
       signalsUsed: [bought.commitment],
       claimCheck: v.check,
       txId: bought.txId ?? null,
@@ -202,6 +209,7 @@ export async function runTraderCycle(options: TraderCycleOptions): Promise<Trade
       action: "NO_TRADE",
       seller: null,
       rationaleHash: rationaleHash("no verified signal bought this cycle"),
+      reason: "NO_SIGNALS",
       signalsUsed: [],
       claimCheck: null,
       txId: null,
@@ -231,6 +239,7 @@ export async function runTraderCycle(options: TraderCycleOptions): Promise<Trade
       action: "NO_TRADE",
       seller: null,
       rationaleHash: rHash,
+      reason: `PROPOSAL_NO_TRADE direction=${proposal.direction}`,
       signalsUsed,
       claimCheck: null,
       txId: null,
@@ -256,8 +265,10 @@ export async function runTraderCycle(options: TraderCycleOptions): Promise<Trade
   const horizonMinutes = horizons[Math.floor(horizons.length / 2)]!;
   const expectedMove = await options.expectedMoveFor(horizonMinutes);
   const gain = netExpectedGain(accuracy, expectedMove, options.feeFraction);
+  const feeNumbers =
+    `expected=${pct(gain + options.feeFraction)} fee=${pct(options.feeFraction)} ` +
+    `accuracy=${pct(accuracy)} move=${pct(expectedMove)} horizon=${horizonMinutes}m`;
   if (gain <= 0) {
-    const pct = (n: number) => `${(n * 100).toFixed(2)}%`;
     await emitDecision({
       id: `notrade_${Date.now()}_${randomUUID().slice(0, 8)}`,
       ts: now().toISOString(),
@@ -267,6 +278,7 @@ export async function runTraderCycle(options: TraderCycleOptions): Promise<Trade
         `${proposal.rationale} [FEE: accuracy ${pct(accuracy)} on a typical ${horizonMinutes} min move of ` +
           `${pct(expectedMove)} expects ${pct(gain + options.feeFraction)}, below the ${pct(options.feeFraction)} pool fee]`,
       ),
+      reason: `FEE_EXCEEDS_EDGE ${feeNumbers}`,
       signalsUsed,
       claimCheck: null,
       txId: null,
@@ -306,6 +318,7 @@ export async function runTraderCycle(options: TraderCycleOptions): Promise<Trade
         action: "NO_TRADE",
         seller: null,
         rationaleHash: rationaleHash(`${proposal.rationale} [${quoted.reason}: ${quoted.detail}]`),
+        reason: `QUOTE_${quoted.reason}`,
         signalsUsed,
         claimCheck: null,
         txId: null,
@@ -351,6 +364,7 @@ export async function runTraderCycle(options: TraderCycleOptions): Promise<Trade
       action: "NO_TRADE",
       seller: null,
       rationaleHash: rationaleHash(`${proposal.rationale} [PENDING_APPROVAL: ${verdict.reason}]`),
+      reason: `PENDING_APPROVAL amount=${proposal.amountHbar} HBAR`,
       signalsUsed,
       claimCheck: null,
       txId: null,
@@ -375,6 +389,7 @@ export async function runTraderCycle(options: TraderCycleOptions): Promise<Trade
       action: "NO_TRADE",
       seller: null,
       rationaleHash: rationaleHash(`${proposal.rationale} [BLOCKED:${verdict.reason}]`),
+      reason: `GUARDRAIL_${verdict.reason}`,
       signalsUsed,
       claimCheck: null,
       txId: null,
@@ -413,6 +428,7 @@ export async function runTraderCycle(options: TraderCycleOptions): Promise<Trade
     action: "TRADE",
     seller: null,
     rationaleHash: rHash,
+    reason: `EDGE_ABOVE_FEE ${feeNumbers} amount=${proposal.amountHbar} HBAR`,
     signalsUsed,
     claimCheck: null,
     txId: swap.txId,
