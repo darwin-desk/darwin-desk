@@ -50,6 +50,7 @@ const app = createApp({
   facilitatorUrls,
   latestSignal: (agent) => readLatestSignal(root, agent, Signal.parse),
   adminToken: process.env.DARWIN_ADMIN_TOKEN,
+  fleetFilePath: path,
   runEvolution,
 });
 

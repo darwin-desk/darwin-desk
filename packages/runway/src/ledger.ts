@@ -75,6 +75,45 @@ export function buildSaleEvent(input: SaleInput): LedgerEvent {
   return event;
 }
 
+export interface RepriceEventInput {
+  intentId: string;
+  agent: string;
+  agentAccountId: string;
+  oldPrice: number;
+  newPrice: number;
+  marginalCost: number;
+  allocatedFixedCost: number;
+  actionTaken: string;
+  runwayCalls: number;
+  mode: Mode;
+  ts: string;
+}
+
+// The seller's own price change, not a payment: nothing settles, the agent is its
+// own counterparty, and net_margin shows the loss the old price was making.
+export function buildRepriceEvent(input: RepriceEventInput): LedgerEvent {
+  return {
+    intent_id: input.intentId,
+    agent: input.agent,
+    direction: "INBOUND_SALE",
+    counterparty: input.agentAccountId,
+    counterparty_type: "INTERNAL",
+    quoted: input.oldPrice,
+    authorized: input.newPrice,
+    settled: 0,
+    unit: "HBAR",
+    marginal_cost: input.marginalCost,
+    allocated_fixed_cost: input.allocatedFixedCost,
+    net_margin: input.oldPrice - input.marginalCost - input.allocatedFixedCost,
+    reconciliation: "LOSS_MAKING",
+    action_taken: input.actionTaken,
+    runway_calls: input.runwayCalls,
+    mode: input.mode,
+    tx_id: null,
+    ts: input.ts,
+  };
+}
+
 export interface CostInput {
   intentId: string;
   agent: string;

@@ -11,10 +11,10 @@ import { paymentMiddleware, x402ResourceServer } from "@x402/express";
 import { ExactHederaScheme } from "@x402/hedera/exact/server";
 import { publishJson } from "@darwin/hedera";
 import type { LedgerEvent, Signal } from "@darwin/shared";
-import { buildSaleEvent } from "@darwin/runway";
-import { findAgent, publicFleet, type Fleet, type FleetAgent } from "./fleet.ts";
+import { buildSaleEvent, readAllLedgerEvents } from "@darwin/runway";
+import { findAgent, publicFleet, saveAgentPrice, type Fleet, type FleetAgent } from "./fleet.ts";
 import { registerReadRoutes } from "./reads.ts";
-import { agentNameFromPath, counterpartyType, hbarToTinybars, quoteFor, signalHash } from "./pricing.ts";
+import { agentNameFromPath, autoPrice, counterpartyType, hbarToTinybars, quoteFor, signalHash } from "./pricing.ts";
 
 const NETWORK = "hedera:testnet";
 const HBAR = "0.0.0";
@@ -37,6 +37,8 @@ export interface AppDeps {
   runEvolution?: () => Promise<unknown>;
   /** Bearer token guarding the trigger; the server passes DARWIN_ADMIN_TOKEN. */
   adminToken?: string;
+  /** data/fleet.json; with mirrorUrl, enables the price change after each sale (SPEC.md §5). */
+  fleetFilePath?: string;
   now?: () => Date;
 }
 
@@ -85,6 +87,25 @@ export function createApp(deps: AppDeps): express.Express {
   };
 
   const now = (): Date => deps.now?.() ?? new Date();
+
+  // One reprice at a time, so two quick sales cannot both write fleet.json.
+  let repricing: Promise<void> = Promise.resolve();
+  const repriceAfterSale = (agent: FleetAgent, saleTxId: string): void => {
+    const { fleetFilePath, mirrorUrl } = deps;
+    if (fleetFilePath === undefined || mirrorUrl === undefined) return;
+    repricing = repricing
+      .then(async () => {
+        const events = await readAllLedgerEvents(mirrorUrl, agent.ledgerTopicId);
+        const change = autoPrice(agent, events, now(), `reprice_${saleTxId}`);
+        if (change === null) return;
+        if (change.event !== null) await publishJson(deps.hedera, agent.ledgerTopicId, change.event);
+        const old = agent.record.price;
+        agent.record = { ...agent.record, price: change.price };
+        await saveAgentPrice(fleetFilePath, agent.record.name, change.price);
+        console.log(`[price ${agent.record.name}] ${old} -> ${change.price} (${agent.record.mode})`);
+      })
+      .catch((error) => console.error(`[price ${agent.record.name}]`, error instanceof Error ? error.message : error));
+  };
 
   const saleEvent = (agent: FleetAgent, payer: string, txId: string, ts: string): LedgerEvent =>
     buildSaleEvent({
@@ -208,6 +229,7 @@ export function createApp(deps: AppDeps): express.Express {
       const hash = signalHash(signal);
       await publishJson(deps.hedera, agent.ledgerTopicId, saleEvent(agent, payer, settlement.transaction, ts));
       res.status(200).json({ signal, commitment: hash, txId: settlement.transaction });
+      repriceAfterSale(agent, settlement.transaction);
     } catch (error) {
       console.error("signal delivery failed after settlement:", error instanceof Error ? error.message : error);
       await publishSwallowing(agent, paidNotDelivered(agent, payer, settlement.transaction, ts));

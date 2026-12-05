@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Signal } from "@darwin/shared";
-import { findAgent, loadFleet, publicFleet, readLatestSignal, saveFleet, type Fleet } from "./fleet.ts";
+import { findAgent, loadFleet, publicFleet, readLatestSignal, saveAgentPrice, saveFleet, type Fleet } from "./fleet.ts";
 
 const fleet: Fleet = {
   signalsTopicId: "0.0.1000",
@@ -145,4 +145,20 @@ test("readLatestSignal returns the signal, null when missing or invalid", async 
 
   await writeFile(join(root, "data", "signals", "news.json"), JSON.stringify({ ...signal, confidence: 2 }));
   assert.equal(await readLatestSignal(root, "news", Signal.parse), null);
+});
+
+test("saveAgentPrice changes only that agent's price and keeps a mode written meanwhile", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "darwin-fleet-price-"));
+  const path = join(dir, "fleet.json");
+  await saveFleet(path, fleet);
+  // The fleet process changed a mode on disk after the API loaded the file.
+  const onDisk = JSON.parse(await readFile(path, "utf8")) as Fleet;
+  onDisk.agents[0].record.mode = "SURVIVAL";
+  await writeFile(path, JSON.stringify(onDisk));
+  await saveAgentPrice(path, fleet.agents[0].record.name, 0.06);
+  const saved = await loadFleet(path);
+  assert.equal(saved?.agents[0].record.price, 0.06);
+  assert.equal(saved?.agents[0].record.mode, "SURVIVAL");
+  assert.deepEqual(saved?.agents.slice(1), fleet.agents.slice(1));
+  assert.equal((await stat(path)).mode & 0o777, 0o600);
 });
