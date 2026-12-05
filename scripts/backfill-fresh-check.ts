@@ -1,91 +1,154 @@
-// One-off: flow's first fresh check (5 Dec, 20:06 UTC) settled 5.1 s after its payment
-// went out, past the old single 5 s limit, so the ledger holds it as UNVERIFIED with no
-// tx id. hbar402's receipt #66 names the settlement; this re-publishes the same intent
-// with that tx id as PENDING, so mirror reconciliation can MATCH it. Checks the tx on
-// the mirror (flow -> hbar402, 0.01 HBAR) and the receipt first; refuses to run twice.
+// One-off: before the fresh check waited 15 s for settlement, payments that settled past
+// the old 5 s limit were written as "fresh check hbar402 (timeout after payment)",
+// UNVERIFIED with no tx id. For each such intent whose latest state is still that, this
+// looks for the payment on the mirror and in hbar402's receipt topic and, when exactly
+// one unclaimed match exists, re-publishes the intent with the real tx id as PENDING, so
+// mirror reconciliation can MATCH it. Anything ambiguous is skipped and reported.
+// Agents and ledger topics come from the live API: the local data/fleet.json can lag.
 // node --env-file=.env scripts/backfill-fresh-check.ts [--dry-run]
 
-import { readFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
 import { HBAR402_PAY_TO } from "../apps/fleet/src/shield.ts";
 import { FRESH_CHECK_TIMEOUT_ACTION } from "../apps/api/src/fresh-check.ts";
-import { createHederaClient, getBalanceHbar, getTransaction, publishJson, readHederaEnv } from "../packages/hedera/src/index.ts";
-import { amountsEqual, averageCostPerCall, readAllLedgerEvents, runwayCalls } from "../packages/runway/src/index.ts";
-import { AgentRecord, LedgerEvent } from "../packages/shared/src/index.ts";
+import {
+  createHederaClient,
+  getBalanceHbar,
+  publishJson,
+  readHederaEnv,
+  readTopicJson,
+  toMirrorTxId,
+} from "../packages/hedera/src/index.ts";
+import {
+  amountsEqual,
+  averageCostPerCall,
+  latestByIntent,
+  readAllLedgerEvents,
+  runwayCalls,
+} from "../packages/runway/src/index.ts";
+import { LedgerEvent } from "../packages/shared/src/index.ts";
 
 const HASHSCAN = "https://hashscan.io/testnet";
-const TX_ID = "0.0.9185802@1796501164.227656621";
+const API_URL = process.env["DARWIN_PUBLIC_API_URL"] ?? "https://darwin-api.45.147.46.18.sslip.io";
 const RECEIPT_TOPIC = "0.0.9840930"; // hbar402's public receipt topic
-const RECEIPT_SEQUENCE = 66;
-const AMOUNT = 0.01;
+const WINDOW_SECONDS = 60; // a payment settles within this long after the check started
 const dryRun = process.argv.includes("--dry-run");
 
 const env = readHederaEnv();
-const root = resolve(import.meta.dirname, "..");
-const fleet = JSON.parse(await readFile(join(root, "data", "fleet.json"), "utf8")) as {
-  agents: { record: unknown; keys: { accountId: string }; ledgerTopicId: string }[];
-};
-const flow = fleet.agents.map((a) => ({ ...a, record: AgentRecord.parse(a.record) })).find((a) => a.record.name === "flow");
-if (!flow) throw new Error("no flow agent in data/fleet.json");
-const account = flow.keys.accountId;
 
-const tx = await getTransaction(env.mirrorUrl, TX_ID);
-if (tx === null || tx.result !== "SUCCESS") throw new Error(`${TX_ID} is not a successful transaction on the mirror`);
-const moved = (id: string) => tx.transfers.filter((t) => t.account === id).reduce((sum, t) => sum + t.amountTinybar, 0) / 1e8;
-if (!amountsEqual(moved(account), -AMOUNT) || !amountsEqual(moved(HBAR402_PAY_TO), AMOUNT)) {
-  throw new Error(`${TX_ID} does not move ${AMOUNT} HBAR from ${account} to ${HBAR402_PAY_TO}`);
+async function getJson<T>(url: string): Promise<T> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+  return (await res.json()) as T;
 }
 
-const receiptRes = await fetch(`${env.mirrorUrl}/api/v1/topics/${RECEIPT_TOPIC}/messages/${RECEIPT_SEQUENCE}`);
-if (!receiptRes.ok) throw new Error(`hbar402 receipt #${RECEIPT_SEQUENCE}: HTTP ${receiptRes.status}`);
-const receipt = JSON.parse(Buffer.from(((await receiptRes.json()) as { message: string }).message, "base64").toString("utf8")) as {
-  payer?: string;
-  tx?: string;
-  amount?: string;
-};
-if (receipt.payer !== account || receipt.tx !== TX_ID || receipt.amount !== "1000000") {
-  throw new Error(`hbar402 receipt #${RECEIPT_SEQUENCE} does not name ${account} paying ${TX_ID}`);
+// Every agent the API knows, retired ones included: their ledgers may hold timed-out checks too.
+const { agents } = await getJson<{ agents: { name: string; hederaAccountId: string }[] }>(`${API_URL}/v1/fleet`);
+
+// hbar402's receipts, keyed by the settlement tx in mirror form.
+interface Receipt {
+  sequence: number;
+  payer: string;
+  amount: string;
+  tx: string;
+}
+const receipts = new Map<string, Receipt>();
+// The mirror rejects sequencenumber=gt:0, so the first page goes without a filter.
+for (let after: number | undefined; ; ) {
+  const page = await readTopicJson(env.mirrorUrl, RECEIPT_TOPIC, (v) => v as { payer?: string; amount?: string; tx?: string }, { afterSequence: after });
+  for (const m of page) {
+    if (m.value.tx && m.value.payer && m.value.amount) {
+      receipts.set(toMirrorTxId(m.value.tx), { sequence: m.sequenceNumber, payer: m.value.payer, amount: m.value.amount, tx: m.value.tx });
+    }
+  }
+  if (page.length === 0) break;
+  after = page.at(-1)!.sequenceNumber;
 }
 
-const [balance, ledger] = await Promise.all([
-  getBalanceHbar(env.mirrorUrl, account),
-  readAllLedgerEvents(env.mirrorUrl, flow.ledgerTopicId),
-]);
-const unverified = ledger.filter(
-  (e) =>
-    e.action_taken === FRESH_CHECK_TIMEOUT_ACTION &&
-    e.reconciliation === "UNVERIFIED" &&
-    e.tx_id === null &&
-    e.ts.startsWith("2026-12-05T20:06"),
-);
-if (unverified.length !== 1) throw new Error(`expected one 20:06 UTC timed-out fresh check on flow, found ${unverified.length}`);
-const original = unverified[0];
-if (ledger.some((e) => e.intent_id === original.intent_id && e.tx_id === TX_ID)) {
-  throw new Error(`${original.intent_id} already carries ${TX_ID}; nothing to do`);
+interface MirrorTx {
+  transaction_id: string;
+  result: string;
+  transfers?: { account: string; amount: number }[];
 }
 
-// The runway the fleet would write now: the claim's runway comes from the latest cost event.
-const runway = runwayCalls(balance, averageCostPerCall(ledger));
-const fixed = LedgerEvent.parse({
-  ...original,
-  settled: AMOUNT,
-  net_margin: -AMOUNT,
-  reconciliation: "PENDING",
-  tx_id: TX_ID,
-  action_taken: `fresh check hbar402 (tx backfilled from hbar402 receipt #${RECEIPT_SEQUENCE})`,
-  runway_calls: runway,
-  ts: new Date().toISOString(),
-});
+// Successful transfers out of `account` paying hbar402 exactly `amount`, in the window.
+async function paymentsToHbar402(account: string, amount: number, fromSeconds: number): Promise<string[]> {
+  const url =
+    `${env.mirrorUrl}/api/v1/transactions?account.id=${account}&transactiontype=CRYPTOTRANSFER&result=success` +
+    `&timestamp=gte:${fromSeconds}&timestamp=lte:${fromSeconds + WINDOW_SECONDS}&order=asc&limit=100`;
+  const { transactions = [] } = await getJson<{ transactions?: MirrorTx[] }>(url);
+  const moved = (tx: MirrorTx, id: string) =>
+    (tx.transfers ?? []).filter((t) => t.account === id).reduce((sum, t) => sum + t.amount, 0) / 1e8;
+  return transactions
+    .filter((tx) => tx.result === "SUCCESS" && amountsEqual(moved(tx, account), -amount) && amountsEqual(moved(tx, HBAR402_PAY_TO), amount))
+    .map((tx) => tx.transaction_id);
+}
 
-console.log(`flow ledger ${flow.ledgerTopicId}: ${ledger.length} events, balance ${balance} HBAR, runway ${runway} calls`);
-console.log(`mirror: ${TX_ID} SUCCESS, ${account} -${AMOUNT} HBAR, ${HBAR402_PAY_TO} +${AMOUNT} HBAR; receipt #${RECEIPT_SEQUENCE} matches`);
+interface Row {
+  agent: string;
+  ts: string;
+  intentId: string;
+  receipt: number | null;
+  tx: string | null;
+  note: string;
+}
+const rows: Row[] = [];
+const fixes: { topic: string; event: LedgerEvent }[] = [];
+const claimed = new Set<string>(); // mirror-form tx ids already on some ledger or assigned in this run
+
+const ledgers: { name: string; account: string; topic: string; events: LedgerEvent[] }[] = [];
+for (const agent of agents) {
+  const { profile } = await getJson<{ profile: { ledgerTopicId?: string } }>(`${API_URL}/v1/ens/profile?name=${encodeURIComponent(agent.name)}`);
+  if (!profile.ledgerTopicId) throw new Error(`no ledger topic for ${agent.name}`);
+  const events = await readAllLedgerEvents(env.mirrorUrl, profile.ledgerTopicId);
+  for (const e of events) if (e.tx_id) claimed.add(toMirrorTxId(e.tx_id));
+  ledgers.push({ name: agent.name, account: agent.hederaAccountId, topic: profile.ledgerTopicId, events });
+}
+
+for (const { name, account, topic, events } of ledgers) {
+  const timedOut = latestByIntent(events).filter(
+    (e) => e.action_taken === FRESH_CHECK_TIMEOUT_ACTION && e.reconciliation === "UNVERIFIED" && e.tx_id === null,
+  );
+  if (timedOut.length === 0) continue;
+  // The runway the fleet would write now: the claim's runway comes from the latest cost event.
+  const runway = runwayCalls(await getBalanceHbar(env.mirrorUrl, account), averageCostPerCall(events));
+  for (const event of timedOut) {
+    const row: Row = { agent: name, ts: event.ts, intentId: event.intent_id, receipt: null, tx: null, note: "" };
+    rows.push(row);
+    const candidates = (await paymentsToHbar402(account, event.settled, Math.floor(Date.parse(event.ts) / 1000)))
+      .filter((id) => receipts.get(id)?.payer === account);
+    const free = candidates.filter((id) => !claimed.has(id));
+    if (candidates.length !== 1 || free.length !== 1) {
+      row.note = `skipped: ${candidates.length} candidate(s), ${free.length} unclaimed`;
+      continue;
+    }
+    const receipt = receipts.get(free[0])!;
+    claimed.add(free[0]);
+    row.receipt = receipt.sequence;
+    row.tx = receipt.tx;
+    row.note = "match";
+    fixes.push({
+      topic,
+      event: LedgerEvent.parse({
+        ...event,
+        reconciliation: "PENDING",
+        tx_id: receipt.tx,
+        action_taken: `fresh check hbar402 (tx backfilled from hbar402 receipt #${receipt.sequence})`,
+        runway_calls: runway,
+        ts: new Date().toISOString(),
+      }),
+    });
+  }
+}
+
+console.log(`${agents.length} agents, ${receipts.size} hbar402 receipts, ${rows.length} timed-out checks`);
+console.table(rows.map((r) => ({ agent: r.agent, "event ts": r.ts, receipt: r.receipt === null ? "-" : `#${r.receipt}`, tx: r.tx ?? "-", result: r.note })));
 if (dryRun) {
-  console.log(JSON.stringify(fixed, null, 2));
+  for (const { topic, event } of fixes) console.log(topic, JSON.stringify(event));
   process.exit(0);
 }
 
 const client = createHederaClient(env);
-const { sequenceNumber, txId } = await publishJson(client, flow.ledgerTopicId, fixed);
-console.log(`${fixed.reconciliation} ${fixed.intent_id} -> ${flow.ledgerTopicId} #${sequenceNumber}`);
-console.log(`  ${HASHSCAN}/topic/${flow.ledgerTopicId}  ${HASHSCAN}/transaction/${txId}`);
+for (const { topic, event } of fixes) {
+  const { sequenceNumber, txId } = await publishJson(client, topic, event);
+  console.log(`${event.reconciliation} ${event.intent_id} -> ${topic} #${sequenceNumber}  ${HASHSCAN}/transaction/${txId}`);
+}
 client.close();
