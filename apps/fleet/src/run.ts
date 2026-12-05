@@ -40,6 +40,7 @@ import {
 } from "@darwin/shared";
 import { buildControlPrompt, modelForTier } from "./control.ts";
 import { buildFlowPrompt, fetchPoolTransfers, summarizePoolFlow } from "./flow.ts";
+import { modeNetProfit } from "./mode.ts";
 import { buildPrompt, parseHeadlines, ruleSignal, signalHash, toLlmSignal, toSignal } from "./signal.ts";
 
 // Key-free; CoinDesk and Cointelegraph feeds refused connections from our network.
@@ -148,7 +149,7 @@ async function tick(agent: FleetAgent): Promise<number> {
     readAllLedgerEvents(env.mirrorUrl, agent.ledgerTopicId),
   ]);
   const runway = runwayCalls(balance, averageCostPerCall(events));
-  const { netProfit } = summarize(events);
+  const netProfit = modeNetProfit(summarize(events));
   const mode = selectMode({ runwayCalls: runway, netProfit, genome: record.genome });
   const plan = planForMode(mode, record.genome, netProfit);
   if (mode !== record.mode) {

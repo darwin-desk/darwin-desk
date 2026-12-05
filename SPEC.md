@@ -84,7 +84,7 @@ The control agent is deliberately misconfigured (expensive model, inflated claim
 | :-- | :-- | :-- |
 | SURVIVAL | `runway_calls < low_threshold` | Cheap or rule-based generation, block expensive data, lower data frequency, price to margin |
 | BALANCED | otherwise | Normal operation, auto-reprice on loss |
-| SURPLUS | `net_profit ≥ surplus_threshold` | Excess to treasury; birth candidate |
+| SURPLUS | `net_profit ≥ surplus_threshold` (net profit excludes INTERNAL revenue) | Excess to treasury; birth candidate |
 
 ## 6. ENS records (per agent subname, Sepolia ENSv2)
 
