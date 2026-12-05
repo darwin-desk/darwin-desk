@@ -305,3 +305,25 @@ test("deleting the cache file rebuilds it from the mirror", async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("the same topic on two mirror URLs keeps separate rows", async () => {
+  const dir = tempDir();
+  const mirror = fakeMirror();
+  const cache = new TopicCache({ path: join(dir, "cache.sqlite"), warn: () => {} });
+  try {
+    mirror.topics.set(TOPIC, payloads(1, 5));
+    assert.equal((await cache.readTopic(MIRROR, TOPIC, parsePayload)).length, 5);
+    // A second fake mirror (another test, another network) with a shorter topic.
+    mirror.topics.set(TOPIC, payloads(100, 2));
+    const other = await cache.readTopic("https://other-mirror.test", TOPIC, parsePayload);
+    assert.deepEqual(
+      other.map((p) => p.n),
+      [100, 101],
+    );
+    assert.equal(rowCount(join(dir, "cache.sqlite")), 7);
+  } finally {
+    cache.close();
+    mirror.restore();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

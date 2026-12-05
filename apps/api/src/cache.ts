@@ -1,6 +1,8 @@
 // Incremental SQLite cache for HCS topic reads (SPEC.md §9: "SQLite cache; HCS
 // is the source of truth"). Every (topic, sequence number) is stored once with
-// its raw payload and consensus timestamp; a read asks the mirror node only for
+// its raw payload and consensus timestamp, scoped by mirror URL so a different
+// mirror (or a test's fake one) never sees another's rows. A read asks the mirror
+// node only for
 // messages after the highest cached sequence number, then parses the whole topic
 // from the cache in sequence order.
 //
@@ -147,20 +149,22 @@ export class TopicCache {
   async #sync(db: DatabaseSync, mirrorUrl: string, topicId: string): Promise<RawMessage[]> {
     const last = dbStep(() => {
       const row = db
-        .prepare("SELECT COALESCE(MAX(sequence_number), 0) AS last FROM hcs_messages WHERE topic_id = ?")
-        .get(topicId) as { last: number } | undefined;
+        .prepare(
+          "SELECT COALESCE(MAX(sequence_number), 0) AS last FROM hcs_messages WHERE mirror_url = ? AND topic_id = ?",
+        )
+        .get(mirrorUrl, topicId) as { last: number } | undefined;
       return Number(row?.last ?? 0);
     });
     const insert = dbStep(() =>
       db.prepare(
-        "INSERT OR IGNORE INTO hcs_messages (topic_id, sequence_number, consensus_timestamp, payload) VALUES (?, ?, ?, ?)",
+        "INSERT OR IGNORE INTO hcs_messages (mirror_url, topic_id, sequence_number, consensus_timestamp, payload) VALUES (?, ?, ?, ?, ?)",
       ),
     );
     await fetchAfter(mirrorUrl, topicId, last, (page) =>
       dbStep(() => {
         db.exec("BEGIN");
         try {
-          for (const m of page) insert.run(topicId, m.sequenceNumber, m.consensusTimestamp, m.payload);
+          for (const m of page) insert.run(mirrorUrl, topicId, m.sequenceNumber, m.consensusTimestamp, m.payload);
           db.exec("COMMIT");
         } catch (error) {
           db.exec("ROLLBACK");
@@ -172,9 +176,9 @@ export class TopicCache {
       (
         db
           .prepare(
-            "SELECT sequence_number, consensus_timestamp, payload FROM hcs_messages WHERE topic_id = ? ORDER BY sequence_number",
+            "SELECT sequence_number, consensus_timestamp, payload FROM hcs_messages WHERE mirror_url = ? AND topic_id = ? ORDER BY sequence_number",
           )
-          .all(topicId) as { sequence_number: number; consensus_timestamp: string; payload: string }[]
+          .all(mirrorUrl, topicId) as { sequence_number: number; consensus_timestamp: string; payload: string }[]
       ).map((row) => ({
         sequenceNumber: Number(row.sequence_number),
         consensusTimestamp: row.consensus_timestamp,
@@ -206,11 +210,12 @@ export class TopicCache {
             // Older or foreign layout: the cache is disposable, start over.
             db.exec("DROP TABLE IF EXISTS hcs_messages");
             db.exec(`CREATE TABLE hcs_messages (
+              mirror_url TEXT NOT NULL,
               topic_id TEXT NOT NULL,
               sequence_number INTEGER NOT NULL,
               consensus_timestamp TEXT NOT NULL,
               payload TEXT NOT NULL,
-              PRIMARY KEY (topic_id, sequence_number)
+              PRIMARY KEY (mirror_url, topic_id, sequence_number)
             ) WITHOUT ROWID`);
             db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
           }
@@ -249,6 +254,12 @@ export class TopicCache {
 }
 
 let defaultCache: TopicCache | undefined;
+
+/** Replaces the process-wide cache (tests point it at ":memory:"). */
+export function configureTopicCache(options: TopicCacheOptions = {}): void {
+  defaultCache?.close();
+  defaultCache = new TopicCache(options);
+}
 
 /**
  * Drop-in for reads.ts readAllTopicValues: every message of the topic, oldest
