@@ -230,3 +230,15 @@ test("executeEvolutionCycle sweeps retired funds, updates ENS, allocates pool ac
     ["RETIREMENT", "BIRTH"],
   );
 });
+
+test("planEvolutionGeneration never lets fitness retirements shrink the fleet below MIN_FLEET", () => {
+  const lowest = makeCandidate("control", { periodsActive: 3, resolvedSignals: 30, consecutiveLowestPeriods: 1, brier: 0.9 });
+  const other = makeCandidate("news", { periodsActive: 3, resolvedSignals: 30, brier: 0.1 });
+  const plan = planEvolutionGeneration({ candidates: [lowest, other], parentDomain: "darwin.eth", availablePoolCount: 5, now: new Date("2026-12-05T12:00:00Z") });
+  assert.equal(plan.lowestEligibleAgent, "control");
+  assert.deepEqual(plan.retirements, []);
+  // A broke agent still retires: it cannot pay for anything.
+  const broke = makeCandidate("news", { balanceHbar: 0.01 });
+  const brokePlan = planEvolutionGeneration({ candidates: [lowest, broke], parentDomain: "darwin.eth", availablePoolCount: 5, now: new Date("2026-12-05T12:00:00Z") });
+  assert.deepEqual(brokePlan.retirements.map((r) => r.agent.name), ["news"]);
+});

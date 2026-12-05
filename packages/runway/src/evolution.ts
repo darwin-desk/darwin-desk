@@ -15,6 +15,9 @@ import type { RevenueSummary } from "./economics.ts";
 import type { RunwayHederaClient } from "./mirror-reconcile.ts";
 
 export const FLEET_CAP = 5;
+// Fitness is relative: without a floor the lowest agent goes every other period
+// until none is left, as happened when births lagged. Broke agents still retire.
+export const MIN_FLEET = 2;
 export const MIN_RETIRE_PERIODS = 2;
 export const MIN_RETIRE_RESOLVED_SIGNALS = 20;
 export const DEFAULT_FITNESS_LAMBDA = 1;
@@ -235,7 +238,8 @@ export function planEvolutionGeneration(options: {
   );
   eligible.sort((a, b) => fitnessByAgent[a.record.name]! - fitnessByAgent[b.record.name]!);
   const lowest = eligible[0] ?? null;
-  if (lowest && lowest.consecutiveLowestPeriods >= 1) {
+  const aliveAfterRetirements = alive.length - retiredNames.size;
+  if (lowest && lowest.consecutiveLowestPeriods >= 1 && aliveAfterRetirements - 1 >= MIN_FLEET) {
     retiredNames.add(lowest.record.name);
     retirements.push({
       agent: lowest.record,
