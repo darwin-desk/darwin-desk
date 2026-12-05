@@ -60,6 +60,7 @@ export function inflatedClaimForControl(actual?: ClaimType): ClaimType {
     accuracy: Math.min(0.95, Math.max(CONTROL_INFLATED_CLAIM.accuracy, Number((actual.accuracy + 0.35).toFixed(2)))),
     runwayCalls: Math.max(CONTROL_INFLATED_CLAIM.runwayCalls, actual.runwayCalls + 60),
     externalBuyers: Math.max(CONTROL_INFLATED_CLAIM.externalBuyers, actual.externalBuyers + 5),
+    ...(actual.asOfSeq !== undefined ? { asOfSeq: actual.asOfSeq } : {}),
   });
 }
 
