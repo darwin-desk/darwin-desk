@@ -46,6 +46,8 @@ const CHILD_INITIAL_HBAR = 2;
 export interface EvolutionState {
   periodsByAgent: Record<string, number>;
   lowestStreakByAgent: Record<string, number>;
+  /** When the last generation check ran; survives restarts so deploys do not delay the next one. */
+  lastRunAt?: string;
 }
 
 export interface EvolutionRunResponse {
@@ -108,6 +110,7 @@ async function readEvolutionState(path: string): Promise<EvolutionState> {
       periodsByAgent: raw.periodsByAgent && typeof raw.periodsByAgent === "object" ? { ...raw.periodsByAgent } : {},
       lowestStreakByAgent:
         raw.lowestStreakByAgent && typeof raw.lowestStreakByAgent === "object" ? { ...raw.lowestStreakByAgent } : {},
+      ...(typeof raw.lastRunAt === "string" ? { lastRunAt: raw.lastRunAt } : {}),
     };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
@@ -115,6 +118,13 @@ async function readEvolutionState(path: string): Promise<EvolutionState> {
     }
     throw error;
   }
+}
+
+// Time until the next scheduled generation check: what is left of the interval since
+// the last recorded run, or none when no run was recorded.
+export async function nextEvolutionDelayMs(fleetFilePath: string, intervalMs: number, now: number = Date.now()): Promise<number> {
+  const { lastRunAt } = await readEvolutionState(join(dirname(fleetFilePath), "evolution-state.json"));
+  return lastRunAt === undefined ? 0 : Math.max(0, Date.parse(lastRunAt) + intervalMs - now);
 }
 
 async function writeEvolutionState(path: string, state: EvolutionState): Promise<void> {
@@ -367,6 +377,7 @@ export function createEvolutionRunner(deps: EvolutionRunnerDeps): () => Promise<
         state.periodsByAgent[execution.birth.record.name] = 0;
         state.lowestStreakByAgent[execution.birth.record.name] = 0;
       }
+      state.lastRunAt = nowDate.toISOString();
       await writeEvolutionState(statePath, state);
 
       return {
