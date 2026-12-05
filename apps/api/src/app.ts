@@ -214,7 +214,8 @@ export function createApp(deps: AppDeps): express.Express {
       const result = await deps.runEvolution();
       res.status(200).json(result);
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : "evolution failed" });
+      console.error("[evolution failed]", error instanceof Error ? error.message : error);
+      res.status(500).json({ error: "evolution failed" });
     }
   });
 
@@ -226,7 +227,8 @@ export function createApp(deps: AppDeps): express.Express {
     try {
       res.json(await deps.previewEvolution());
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : "evolution preview failed" });
+      console.error("[evolution preview failed]", error instanceof Error ? error.message : error);
+      res.status(500).json({ error: "evolution preview failed" });
     }
   });
 
