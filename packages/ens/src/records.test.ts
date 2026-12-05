@@ -53,6 +53,9 @@ test("formatMetrics and parseMetrics round-trip camelCase and accept SPEC snake_
     externalBuyers: 0,
   });
 
+  const pinned = { ...claim, asOfSeq: 412 };
+  assert.deepEqual(parseMetrics(formatMetrics(pinned)), pinned);
+  assert.equal(parseMetrics(JSON.stringify({ ...claim, asOfSeq: 0 })), null);
   assert.equal(parseMetrics("{broken"), null);
   assert.equal(parseMetrics(JSON.stringify({ netPnl: 1, accuracy: 2, runwayCalls: 1, externalBuyers: 0 })), null);
 });

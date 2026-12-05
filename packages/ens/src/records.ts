@@ -110,6 +110,7 @@ export function parseMetrics(raw: string | null | undefined): ClaimType | null {
     accuracy: obj.accuracy,
     runwayCalls: obj.runwayCalls ?? obj.runway_calls,
     externalBuyers: obj.externalBuyers ?? obj.external_buyers,
+    ...(obj.asOfSeq !== undefined ? { asOfSeq: obj.asOfSeq } : {}),
   };
   const result = Claim.safeParse(normalized);
   return result.success ? result.data : null;
