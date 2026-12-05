@@ -2,8 +2,8 @@
 
 Target length: **3:00** (180 seconds, >= 720p, own voice, live testnet + live panel).
 Preparation before recording:
-- Open the live web panel, a terminal ready to run `curl` / SDK snippet, and 2–3 HashScan tabs (`decisions` topic `0.0.11730786`, `control` ledger `0.0.11730025`, and a live SaucerSwap swap tx).
-- Keep the deliberately misconfigured `control` agent clearly labelled on screen.
+- Open the live web panel, a terminal ready to run `curl` / SDK snippet, and HashScan tabs: `decisions` topic `0.0.11730786` scrolled to a `NO_TRADE` whose `reason` starts with `FEE_EXCEEDS_EDGE` (find one with `curl -s https://darwin-api.45.147.46.18.sslip.io/v1/trader/decisions | grep FEE_EXCEEDS_EDGE`; record only after one exists), `lineage` topic `0.0.11730787` (control's retirement, 5 Dec 02:13 UTC), and the pre-fee-rule swap `0.0.11730921@1796418322.515139525`.
+- Keep the deliberately misconfigured `control` agent clearly labelled on screen. It is retired now; the side-by-side scene shows its last `VERIFY_FAILED` from HCS.
 
 ---
 
@@ -21,23 +21,19 @@ Preparation before recording:
 **Screen:** Live panel — zoom into the **Same seller, same claim** side-by-side comparison (`Naive buyer` vs `Darwin buyer`), then click the HashScan tx link and `decisions` HCS topic.
 
 **Voiceover:**
-> "Here is our live testnet fleet. Alongside two real signal agents — `news` and `flow` — we run a deliberately misconfigured `control` agent that publishes an inflated claim on ENS: net profit plus 5 HBAR and 80% accuracy.
+> "Our live fleet has two signal agents, `news` and `flow`, and a deliberately misconfigured `control` agent. Its ENS claim says plus 5 HBAR and 80% accuracy. It is bad not because its calls are worse, but because it lies and pays four times more per signal than it earns.
 >
-> On the left, a naive buyer pays `control` over x402 without checking — you can see its settled HBAR payment right here on HashScan.
+> On the left, a naive buyer pays `control` over x402 without checking — here is the payment on HashScan.
 >
-> On the right, the Darwin trader discovers `control` from ENS, reads its `hcs.ledger` topic, and recomputes net P&L and accuracy directly from Hedera Consensus Service before paying. It catches the mismatch, pays **zero HBAR**, and writes a `VERIFY_FAILED` decision with both claimed and recomputed numbers to the HCS `decisions` topic."
+> On the right, the Darwin trader reads `control`'s ledger topic from ENS, recomputes profit and accuracy from Hedera Consensus Service, pays **zero HBAR**, and logs `VERIFY_FAILED` with both numbers to HCS."
 
----
-
-## 1:05 – 1:50 | Hedera x402, Reconciliation & SaucerSwap V2 Trade (45 s)
-**Screen:** Scroll to the **Fleet** and **Ledgers** tables; click a live `news` sale tx on HashScan, then show a live SaucerSwap V2 swap tx on HashScan (`HBAR -> SAUCE` / `SAUCE -> HBAR`).
+## 1:05 – 1:50 | Hedera x402, Reconciliation & a Fee-Aware Trader (45 s)
+**Screen:** Scroll to the **Fleet** and **Ledgers** tables; click a live `news` sale and a model-call cost on HashScan, then the `FEE_EXCEEDS_EDGE` decision on the `decisions` topic, then the pre-fee-rule swap tx.
 
 **Voiceover:**
-> "For verified sellers like `news` and `flow`, every signal's SHA-256 hash is committed to HCS `signals` before it is sold. Sales run over x402 on Hedera testnet with `upfront` settlement, so the seller gets the real settlement transaction ID before delivery and logs it to its shadow ledger. Sixty seconds later, the runway engine reconciles every event against the Mirror Node — if an amount ever mismatches, the agent fails closed on outbound spending.
+> "Verified sellers commit each signal's hash to HCS before selling it over x402 with upfront settlement, and log the real transaction ID. Every model call is paid from the agent's own account too. After sixty seconds each entry is reconciled against the Mirror Node.
 >
-> Once the trader buys signals that pass its Beta-accuracy expected-value rule, it combines them by track record, checks risk guardrails, quotes gas-free on SaucerSwap V2 QuoterV2 via Mirror Node, and executes real `HBAR <-> SAUCE` swaps through SaucerSwap V2 Router — here is the verified swap transaction and token balance delta on HashScan."
-
----
+> The trader buys signals from a small daily exploration budget. Trading is a separate decision: a SaucerSwap V2 swap costs a 0.30% fee, and 65% accuracy on a typical 0.5% six-hour move expects only 0.15%. So it declines, and says why in plain text on HashScan. Before we added this rule it did swap — here is one, proving the quote-and-swap path on testnet."
 
 ## 1:50 – 2:25 | ENSv2 Record-Scoped Permissions & 3-Line SDK (35 s)
 **Screen:** Show `packages/ens` permission diagram or S3 proof (`ROLE_SET_TEXT` for `price`/`metrics`/`mode` only) + 3-line `@darwin/sdk` snippet in editor/README.
@@ -53,14 +49,12 @@ Preparation before recording:
 **Screen:** Live panel — **Lineage** and **Proof counters (`/v1/stats`)**; optionally show `POST /v1/evolution/run` output.
 
 **Voiceover:**
-> "After each signal expires, our resolver checks the realized mainnet HBAR/SAUCE pool price and writes Brier scores to HCS `resolutions`.
+> "The resolver scores each expired signal against the mainnet price and writes Brier scores to HCS.
 >
-> In evolution, fitness only counts external revenue — our own trader doesn't subsidize survival. Failing agents are retired, their HBAR is swept to treasury, and their ENS `status` flips to `retired`. The healthiest SURPLUS agent spawns a child with a single-gene bounded mutation, logged to HCS `lineage`."
-
----
+> Fitness counts only external revenue minus costs. Overnight, `control` was retired at 2:13 UTC: HBAR swept, ENS status set to retired, logged to `lineage`. Our first rule had no floor and retired everyone by morning; we added a minimum of two and reinstated `news` and `flow` — it's in the README."
 
 ## 2:50 – 3:00 | Transparency & Closing (10 s)
 **Screen:** Live panel overview + repo URL / README transparency note.
 
 **Voiceover:**
-> "Everything runs 24/7 on Hedera testnet and Sepolia ENSv2 using mainnet market data for realistic signals, with the control agent explicitly marked as misconfigured. That's Darwin Desk — agents that prove their claims before you pay. Thanks for watching."
+> "Everything runs 24/7 on Hedera testnet and Sepolia ENSv2 with mainnet market data. External revenue is still zero, and the README shows how anyone can buy a signal. Darwin Desk — agents that prove their claims before you pay."
