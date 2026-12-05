@@ -1,0 +1,71 @@
+// Runs the lab on the newest price snapshot (offline) and writes
+// results/lab-<date>.json and results/lab-<date>.svg.
+// Usage: node src/run.ts [snapshot file]
+
+import { readdir, readFile, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
+import type { PricePoint } from "@darwin/hedera";
+import { renderChart } from "./chart.ts";
+import { aggregate, ASSUMPTIONS, FLEET_KINDS, LAB, runFleet } from "./lab.ts";
+
+const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+
+const labDir = join(import.meta.dirname, "..");
+const snapshotsDir = join(labDir, "snapshots");
+const snapshotFile =
+  process.argv[2] ?? join(snapshotsDir, (await readdir(snapshotsDir)).filter((f) => f.startsWith("prices-")).sort().at(-1)!);
+const snapshot = JSON.parse(await readFile(snapshotFile, "utf8")) as {
+  source: string;
+  from: string;
+  to: string;
+  stepMinutes: number;
+  count: number;
+  points: [number, number][];
+};
+const series: PricePoint[] = snapshot.points.map(([seconds, saucePerHbar]) => ({
+  ts: new Date(seconds * 1000).toISOString(),
+  block: 0,
+  saucePerHbar,
+  hbarPerSauce: 1 / saucePerHbar,
+}));
+
+const runs = FLEET_KINDS.map((kind) => SEEDS.map((seed) => runFleet(kind, seed, series)));
+const aggregates = runs.map(aggregate);
+const date = new Date().toISOString().slice(0, 10);
+const result = {
+  generatedAt: new Date().toISOString(),
+  snapshot: {
+    file: basename(snapshotFile),
+    source: snapshot.source,
+    from: snapshot.from,
+    to: snapshot.to,
+    stepMinutes: snapshot.stepMinutes,
+    count: snapshot.count,
+  },
+  seeds: SEEDS,
+  constants: LAB,
+  assumptions: ASSUMPTIONS,
+  aggregates,
+  runs: runs.flat(),
+};
+
+const jsonFile = join(labDir, "results", `lab-${date}.json`);
+const svgFile = join(labDir, "results", `lab-${date}.svg`);
+await writeFile(jsonFile, `${JSON.stringify(result)}\n`);
+await writeFile(
+  svgFile,
+  renderChart(
+    aggregates,
+    `${SEEDS.length} seeds, mainnet HBAR/SAUCE hourly ${snapshot.from.slice(0, 10)} to ${snapshot.to.slice(0, 10)}, no LLM; band = 95% CI of the mean`,
+  ),
+);
+
+for (const a of aggregates) {
+  const s = a.summary;
+  console.log(
+    `${a.kind.padEnd(8)} net ledger ${s.netLedger.mean} HBAR [${s.netLedger.low}, ${s.netLedger.high}]  ` +
+      `survival ${(s.survivalRate.mean * 100).toFixed(1)}% [${(s.survivalRate.low * 100).toFixed(1)}, ${(s.survivalRate.high * 100).toFixed(1)}]  ` +
+      `births ${s.births}  accuracy ${(s.accuracy * 100).toFixed(1)}%`,
+  );
+}
+console.log(`-> ${jsonFile}\n-> ${svgFile}`);
