@@ -1,0 +1,15 @@
+{
+  "name": "@darwin/lab",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "fetch-prices": "node src/fetch-prices.ts",
+    "start": "node src/run.ts"
+  },
+  "dependencies": {
+    "@darwin/fleet": "workspace:*",
+    "@darwin/hedera": "workspace:*",
+    "@darwin/runway": "workspace:*",
+    "@darwin/shared": "workspace:*"
+  }
+}
