@@ -98,7 +98,7 @@ export function evaluateGuardrails(input: GuardrailCheckInput): GuardrailVerdict
     };
   }
 
-  if (input.edge < config.minEdge) {
+  if (!(input.edge >= config.minEdge)) {
     return {
       status: "BLOCKED",
       reason: "EDGE_BELOW_MIN",
@@ -114,7 +114,7 @@ export function evaluateGuardrails(input: GuardrailCheckInput): GuardrailVerdict
     };
   }
 
-  if (input.slippageBps > config.maxSlippageBps) {
+  if (!(input.slippageBps <= config.maxSlippageBps)) {
     return {
       status: "BLOCKED",
       reason: "SLIPPAGE_LIMIT",
