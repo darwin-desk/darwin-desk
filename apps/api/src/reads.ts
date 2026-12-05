@@ -129,8 +129,12 @@ export function registerReadRoutes(app: express.Express, deps: ReadDeps): void {
   const anyAgent = (name: string): FleetAgent | undefined =>
     fleet.agents.find((agent) => agent.record.name === name);
 
-  const errorMessage = (error: unknown, fallback: string): string =>
-    error instanceof Error && error.message !== "" ? error.message : fallback;
+  // Upstream messages can carry secrets (viem prints the RPC URL with its key),
+  // so the detail goes to the server log and the client gets a fixed text.
+  const errorMessage = (error: unknown, fallback: string): string => {
+    console.error(`[${fallback}]`, error instanceof Error ? error.message : error);
+    return fallback;
+  };
 
   app.get("/v1/agents/:name/ledger", async (req, res) => {
     const agent = anyAgent(req.params.name);
@@ -204,6 +208,10 @@ export function registerReadRoutes(app: express.Express, deps: ReadDeps): void {
     const name = req.query.name;
     if (typeof name !== "string" || name.trim() === "") {
       res.status(400).json({ error: "missing name" });
+      return;
+    }
+    if (!anyAgent(name)) {
+      res.status(404).json({ error: "unknown agent" });
       return;
     }
     let ensEnv: ReturnType<typeof readEnsEnv>;
