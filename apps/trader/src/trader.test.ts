@@ -527,6 +527,89 @@ test("runApprovedTrade trades an approved proposal on a fresh quote after every 
   assert.equal(swaps, 1);
 });
 
+test("runTraderCycle does not swap when the emergency stop turns on mid-cycle", async () => {
+  let swaps = 0;
+  const verifiedCheck: ClaimCheck = {
+    status: "VERIFIED",
+    claimed: { netPnl: 1, accuracy: 0.75, runwayCalls: 30, externalBuyers: 2 },
+    recomputed: { netPnl: 1, accuracy: 0.75, runwayCalls: 30, externalBuyers: 2 },
+    tolerance: 0.05,
+  };
+  const result = await runTraderCycle({
+    discoverAndVerify: async () => [
+      { verified: true, profile: makeProfile("news", 0.01), check: verifiedCheck, eventCount: 10 },
+    ],
+    mirrorUrl: "https://unused.example",
+    sellerBetas: new Map([["news", betaFromHistory(8, 2)]]),
+    exploration: createExplorationBudget(0.5, new Date("2026-12-04T04:00:00Z")),
+    expectedMoveFor: async () => 0.02,
+    feeFraction: 0.003,
+    guardrails: { ...defaultConfig, approvalThresholdHbar: 10 },
+    guardrailState: createGuardrailState(new Date("2026-12-04T04:00:00Z")),
+    slippageBps: 150,
+    buySignal: async (label) => ({
+      signal: makeSignal(label, "SELL", 0.85),
+      commitment: "c".repeat(64),
+      txId: "0.0.10@1700000000.1",
+      price: 0.01,
+      endpoint: `https://${label}.example`,
+    }),
+    quoteTrade: async () => ({
+      direction: "HBAR_TO_SAUCE",
+      amountInRaw: 400_000_000n,
+      expectedOutRaw: 192_000_000n,
+      amountOutMinimumRaw: 189_120_000n,
+      slippageBps: 150,
+      gasEstimate: 90_000n,
+    }),
+    executeTrade: async () => {
+      swaps += 1;
+      return { txId: "0.0.1@4.0", amountOutRaw: 192_000_000n, gasUsed: 197_000 };
+    },
+    isStopped: async () => true,
+    now: () => new Date("2026-12-04T04:00:00Z"),
+  });
+  assert.equal(swaps, 0);
+  assert.equal(result.swap, null);
+  assert.deepEqual(
+    result.decisions.at(-1) && [result.decisions.at(-1)!.action, result.decisions.at(-1)!.reason],
+    ["NO_TRADE", "EMERGENCY_STOP"],
+  );
+});
+
+test("runApprovedTrade does not swap when the emergency stop turns on after approval", async () => {
+  let swaps = 0;
+  const result = await runApprovedTrade(
+    {
+      mirrorUrl: "https://unused.example",
+      guardrails: { ...defaultConfig, maxPositionHbar: 1, approvalThresholdHbar: 0.5 },
+      guardrailState: createGuardrailState(new Date("2026-12-04T04:10:00Z")),
+      slippageBps: 100,
+      quoteTrade: async () => ({
+        direction: "HBAR_TO_SAUCE" as const,
+        amountInRaw: 80_000_000n,
+        expectedOutRaw: 30_000_000n,
+        amountOutMinimumRaw: 29_700_000n,
+        slippageBps: 100,
+        gasEstimate: 90_000n,
+      }),
+      executeTrade: async () => {
+        swaps += 1;
+        return { txId: "0.0.1@3.0", amountOutRaw: 30_000_000n, gasUsed: 195_000 };
+      },
+      isStopped: async () => true,
+      now: () => new Date("2026-12-04T04:10:00Z"),
+    },
+    pendingTrade,
+  );
+  assert.equal(swaps, 0);
+  assert.equal(result.swap, null);
+  assert.deepEqual(
+    result.decisions.map((d) => [d.id, d.action, d.reason]),
+    [["prop_1", "NO_TRADE", "EMERGENCY_STOP"]],
+  );
+});
+
 test("reviewPending keeps a live approval and drops approvals and proposals older than 30 minutes", () => {
   const stale = { ...pendingTrade, proposalId: "prop_old_unapproved", createdAt: "2026-12-04T03:00:00.000Z" };
   const waiting = { ...pendingTrade, proposalId: "prop_waiting", createdAt: "2026-12-04T04:20:00.000Z" };

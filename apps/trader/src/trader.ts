@@ -79,6 +79,8 @@ export interface TraderCycleOptions {
   proposalId?: string;
   /** The emergency stop was already on last cycle, so its NO_TRADE is not repeated. */
   wasStopped?: boolean;
+  /** Re-reads the emergency stop just before a swap: the panel can turn it on mid-cycle. */
+  isStopped?: () => Promise<boolean>;
   now?: () => Date;
 }
 
@@ -108,6 +110,7 @@ type ExecutionOptions = Pick<
   | "operatorId"
   | "decisionsTopicId"
   | "publishDecision"
+  | "isStopped"
   | "now"
 >;
 
@@ -197,6 +200,10 @@ export async function runApprovedTrade(options: ExecutionOptions, pending: Pendi
   if (verdict.status !== "ALLOW") {
     const reason = verdict.status === "BLOCKED" ? verdict.reason : verdict.status;
     await noTrade(`BLOCKED:${reason}`, `GUARDRAIL_${reason}`);
+    return { guardrailVerdict: verdict, swap: null, decisions };
+  }
+  if (await options.isStopped?.()) {
+    await noTrade("emergency stop turned on before the swap", "EMERGENCY_STOP");
     return { guardrailVerdict: verdict, swap: null, decisions };
   }
   const swap = await swapFor(options, quoted.quote);
@@ -508,6 +515,31 @@ export async function runTraderCycle(options: TraderCycleOptions): Promise<Trade
       seller: null,
       rationaleHash: rationaleHash(`${proposal.rationale} [BLOCKED:${verdict.reason}]`),
       reason: `GUARDRAIL_${verdict.reason}`,
+      signalsUsed,
+      claimCheck: null,
+      txId: null,
+    });
+    return {
+      verifications,
+      boughtSignals,
+      combined,
+      proposal,
+      guardrailVerdict: verdict,
+      pendingApproval: null,
+      swap: null,
+      decisions,
+      exploration,
+    };
+  }
+
+  if (await options.isStopped?.()) {
+    await emitDecision({
+      id: proposalId,
+      ts: now().toISOString(),
+      action: "NO_TRADE",
+      seller: null,
+      rationaleHash: rationaleHash(`${proposal.rationale} [EMERGENCY_STOP before the swap]`),
+      reason: "EMERGENCY_STOP",
       signalsUsed,
       claimCheck: null,
       txId: null,
