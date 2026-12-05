@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PricePoint } from "@darwin/hedera";
 import { CONTROL_GENOME, FLOW_GENOME } from "@darwin/fleet";
-import { Genome } from "@darwin/shared";
-import { aggregate, meanCi, randomGenome, runFleet, seededRandom } from "./lab.ts";
+import { computeFitness, planEvolutionGeneration } from "@darwin/runway";
+import { AgentRecord, Genome } from "@darwin/shared";
+import { aggregate, evolutionCandidate, LAB, meanCi, randomGenome, runFleet, seededRandom } from "./lab.ts";
 
 // A trending, noisy series long enough for agents to resolve signals, earn and breed.
 function syntheticSeries(hours: number): PricePoint[] {
@@ -64,4 +65,52 @@ test("meanCi uses the t interval and aggregate keeps one point per sample", () =
   assert.ok(Math.abs(ci.high - (2.5 + 3.182 * (Math.sqrt(5 / 3) / 2))) < 1e-6);
   const runs = [1, 2].map((seed) => runFleet("random", seed, series));
   assert.equal(aggregate(runs).series.length, runs[0]!.series.length);
+});
+
+test("internal revenue never enters fitness", () => {
+  const stats = (name: string, internalRevenue: number) => ({
+    record: AgentRecord.parse({
+      name,
+      ensName: `${name}.darwin.eth`,
+      role: "signal",
+      hederaAccountId: "0.0.1001",
+      status: "alive",
+      generation: 0,
+      parent: null,
+      genome: FLOW_GENOME,
+      mode: "BALANCED",
+      price: 0.01,
+    }),
+    balance: 2,
+    externalRevenue: 0.3,
+    internalRevenue,
+    costs: 0.1,
+    sales: 40,
+    resolved: 25,
+    brierSum: 25 * 0.3,
+    periodsActive: 3,
+    lowestStreak: 0,
+  });
+  const poor = evolutionCandidate(stats("poor", 0));
+  const rich = evolutionCandidate(stats("rich", 50));
+  assert.equal(rich.summary.revenue.INTERNAL, 50);
+  assert.ok(Math.abs(rich.summary.netProfit - 50.2) < 1e-9, "internal revenue still counts in netProfit");
+  const plan = planEvolutionGeneration({ candidates: [poor, rich], parentDomain: "darwin.eth", availablePoolCount: 0 });
+  assert.equal(plan.fitnessByAgent.rich, plan.fitnessByAgent.poor);
+  assert.equal(plan.fitnessByAgent.rich, computeFitness({ summary: poor.summary, brier: 0.3 }));
+  assert.equal(plan.fitnessByAgent.rich, Number((0.3 - 0.1 + (1 - 0.3)).toFixed(6)));
+});
+
+test("trader purchases are internal: they fund agents but stay out of the net ledger", () => {
+  const run = runFleet("static", 1, series);
+  assert.ok(run.summary.internalRevenue > 0, "the trader should have bought");
+  assert.ok(Math.abs(run.summary.netLedger - (run.summary.externalRevenue - run.summary.costs)) < 1e-5);
+  const control = run.agents.find((a) => a.name === "control")!;
+  assert.equal(control.internalRevenue, 0, "the control agent fails the trader's claim check");
+});
+
+test("every paid fresh check costs the live 0.01 HBAR and counts in costs", () => {
+  const run = runFleet("evolved", 2, series);
+  assert.ok(run.summary.freshChecks > 0);
+  assert.ok(run.summary.costs >= run.summary.freshChecks * LAB.freshCheckHbar - 1e-9);
 });
