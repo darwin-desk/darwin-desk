@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fleetShieldPolicy, HBAR402_PAY_TO } from "@darwin/fleet";
+import { summarize } from "@darwin/runway";
 import type { LedgerEvent, Mode } from "@darwin/shared";
 import type { FleetAgent } from "./fleet.ts";
-import { createFreshCheck, FRESH_CHECK_ACTION, type FreshCheckDeps } from "./fresh-check.ts";
+import { createFreshCheck, FRESH_CHECK_ACTION, FRESH_CHECK_TIMEOUT_ACTION, type FreshCheckDeps } from "./fresh-check.ts";
 
 function agent(mode: Mode): FleetAgent {
   return {
@@ -35,8 +36,9 @@ function agent(mode: Mode): FleetAgent {
   };
 }
 
-// A fake hbar402 that quotes `price` and answers each paid call with the next usd.
-function fake(price: number, usds: (number | Error)[]) {
+// A fake hbar402 that quotes `price` and answers each paid call with the next usd;
+// an Error fails before the payment is sent, a "sent" error after it.
+function fake(price: number, usds: (number | Error | { sent: Error })[]) {
   const published: LedgerEvent[] = [];
   const calls = { quote: 0, pay: 0 };
   const deps: FreshCheckDeps = {
@@ -46,9 +48,11 @@ function fake(price: number, usds: (number | Error)[]) {
       calls.quote++;
       return { amount: price, payTo: HBAR402_PAY_TO };
     },
-    pay: async () => {
+    pay: async (_agent, _amount, _signal, onSent) => {
       const next = usds[calls.pay++];
       if (next instanceof Error) throw next;
+      onSent();
+      if (typeof next === "object") throw next.sent;
       return { txId: `0.0.9185802@1796497508.00000000${calls.pay}`, usd: next };
     },
     publish: async (_agent, event) => {
@@ -85,6 +89,22 @@ test("a failing or timed-out hbar402 leaves the check unavailable and writes no 
   const outcome = await createFreshCheck(deps)(agent("BALANCED"), "h1", "0.0.7777@1");
   assert.deepEqual(outcome, { status: "unavailable", stale: false, marginalCost: 0 });
   assert.equal(published.length, 0);
+});
+
+test("a timeout after the payment went out still writes the cost, UNVERIFIED with no tx id, and it counts", async () => {
+  const { deps, published } = fake(0.01, [{ sent: new Error("The operation was aborted due to timeout") }]);
+  const outcome = await createFreshCheck(deps)(agent("BALANCED"), "h1", "0.0.7777@1");
+  assert.deepEqual(outcome, { status: "unavailable", stale: false, marginalCost: 0.01 });
+  assert.equal(published.length, 1);
+  const [event] = published;
+  assert.equal(event.direction, "OUTBOUND_COST");
+  assert.equal(event.counterparty, HBAR402_PAY_TO);
+  assert.equal(event.counterparty_type, "EXTERNAL");
+  assert.equal(event.reconciliation, "UNVERIFIED");
+  assert.equal(event.tx_id, null);
+  assert.equal(event.settled, 0.01);
+  assert.equal(event.action_taken, FRESH_CHECK_TIMEOUT_ACTION);
+  assert.equal(summarize(published).costs, 0.01);
 });
 
 test("a paid check writes one EXTERNAL OUTBOUND_COST with the settlement tx and real runway", async () => {
