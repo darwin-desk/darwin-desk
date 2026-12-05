@@ -1,0 +1,135 @@
+// Per-sale fresh check (SPEC.md §5: "fresh check paid per sale"). After the buyer's
+// payment settles and before the signal is delivered, a seller agent that is not in
+// SURVIVAL buys HBAR/USD from hbar402 over x402 with its own Hedera account, behind
+// the spend shield. The check never stops a sale: the buyer has already paid, and
+// withholding the signal would be PAID_NOT_DELIVERED.
+
+import { createBuyer, getBalanceHbar } from "@darwin/hedera";
+import {
+  averageCostPerCall,
+  buildBlockedCostEvent,
+  buildCostEvent,
+  checkSpend,
+  initialShieldState,
+  readAllLedgerEvents,
+  recordSpend,
+  runwayCalls,
+  type ShieldPolicy,
+  type ShieldState,
+} from "@darwin/runway";
+import type { LedgerEvent } from "@darwin/shared";
+import { decodePaymentRequiredHeader } from "@x402/core/http";
+import type { FleetAgent } from "./fleet.ts";
+import { hbarToTinybars } from "./pricing.ts";
+
+export const FRESH_CHECK_URL = "https://hbar402.vercel.app/api/v1/hbar-spot";
+export const FRESH_CHECK_ACTION = "fresh check hbar402 hbar-spot";
+export const FRESH_CHECK_TIMEOUT_MS = 5_000;
+// A signal is stale once HBAR/USD has moved more than 3% from its reference price:
+// signals run for a 15 min horizon, and HBAR rarely moves 3% in that time, so a
+// move this large means the market the signal read is gone.
+export const STALE_MOVE = 0.03;
+
+export interface FreshCheckOutcome {
+  status: "skipped" | "blocked" | "unavailable" | "fresh" | "stale";
+  stale: boolean;
+  /** HBAR this sale's check settled; 0 when nothing was paid. */
+  marginalCost: number;
+}
+
+export interface FreshCheckDeps {
+  policy: ShieldPolicy;
+  runwayCalls: (agent: FleetAgent) => Promise<number>;
+  /** The unpaid 402: what hbar402 asks for, in HBAR, and to whom. */
+  quote: (signal: AbortSignal) => Promise<{ amount: number; payTo: string }>;
+  /** Pays at most `amount` from the agent's own account; usd is undefined when the body has none. */
+  pay: (agent: FleetAgent, amount: number, signal: AbortSignal) => Promise<{ txId: string | undefined; usd: number | undefined }>;
+  publish: (agent: FleetAgent, event: LedgerEvent) => Promise<void>;
+  now: () => Date;
+}
+
+export type FreshCheck = (agent: FleetAgent, signalHash: string, saleTxId: string) => Promise<FreshCheckOutcome>;
+
+export function createFreshCheck(deps: FreshCheckDeps): FreshCheck {
+  // Held in this process only: the fleet process keeps its own shield state, so
+  // each process's daily limit is counted separately.
+  const shields = new Map<string, ShieldState>();
+  // The reference price of each agent's current signal is the one its first sale
+  // paid for: a signal carries no HBAR/USD of its own, so that first sale is never stale.
+  const references = new Map<string, { hash: string; usd: number }>();
+
+  return async (agent, signalHash, saleTxId) => {
+    const { record } = agent;
+    if (record.mode === "SURVIVAL") return { status: "skipped", stale: false, marginalCost: 0 };
+    const ts = deps.now().toISOString();
+    const day = ts.slice(0, 10);
+    const intentId = `fresh_${saleTxId}`;
+    const abort = AbortSignal.timeout(FRESH_CHECK_TIMEOUT_MS);
+    let marginalCost = 0;
+    try {
+      const [runway, quote] = await Promise.all([deps.runwayCalls(agent), deps.quote(abort)]);
+      const request = { intentId, vendor: quote.payTo, amount: quote.amount, expectedBenefit: record.price };
+      const state = shields.get(record.name) ?? initialShieldState(day);
+      const verdict = checkSpend(deps.policy, state, request, day);
+      const common = {
+        intentId,
+        agent: record.ensName,
+        vendor: quote.payTo,
+        estimated: quote.amount,
+        cap: deps.policy.perCallLimit,
+        runwayCalls: runway,
+        mode: record.mode,
+        ts,
+      };
+      if (verdict.decision !== "ALLOW") {
+        const reason = verdict.decision === "BLOCK" ? verdict.reason : "REPLAY";
+        await deps.publish(agent, buildBlockedCostEvent({ ...common, outcome: verdict.decision === "REPLAY" ? "REPLAY" : "BLOCKED", reason }));
+        return { status: "blocked", stale: false, marginalCost: 0 };
+      }
+      // Counted before paying: a payment that times out may still have settled.
+      shields.set(record.name, recordSpend(state, request, day));
+      const paid = await deps.pay(agent, quote.amount, abort);
+      if (paid.txId === undefined) throw new Error("hbar402 did not settle");
+      marginalCost = quote.amount;
+      await deps.publish(agent, buildCostEvent({ ...common, settled: quote.amount, txId: paid.txId, actionTaken: FRESH_CHECK_ACTION }));
+      if (paid.usd === undefined) throw new Error("hbar402 answered without a usd price");
+      const reference = references.get(record.name);
+      if (reference?.hash !== signalHash) {
+        references.set(record.name, { hash: signalHash, usd: paid.usd });
+        return { status: "fresh", stale: false, marginalCost };
+      }
+      const stale = Math.abs(paid.usd / reference.usd - 1) > STALE_MOVE;
+      return { status: stale ? "stale" : "fresh", stale, marginalCost };
+    } catch (error) {
+      console.warn(`[fresh check ${record.name}] unavailable:`, error instanceof Error ? error.message : error);
+      return { status: "unavailable", stale: false, marginalCost };
+    }
+  };
+}
+
+// The live hbar402 wiring for server.ts; the mirror gives the agent's real runway.
+export function hbar402Deps(mirrorUrl: string): Pick<FreshCheckDeps, "runwayCalls" | "quote" | "pay"> {
+  return {
+    async runwayCalls(agent) {
+      const [balance, events] = await Promise.all([
+        getBalanceHbar(mirrorUrl, agent.keys.accountId),
+        readAllLedgerEvents(mirrorUrl, agent.ledgerTopicId),
+      ]);
+      return runwayCalls(balance, averageCostPerCall(events));
+    },
+    async quote(signal) {
+      const res = await fetch(FRESH_CHECK_URL, { signal });
+      const header = res.headers.get("payment-required");
+      if (res.status !== 402 || header === null) throw new Error(`hbar402 answered HTTP ${res.status} without a 402`);
+      const hbar = decodePaymentRequiredHeader(header).accepts.find((a) => a.network === "hedera:testnet" && a.asset === "0.0.0");
+      if (hbar === undefined) throw new Error("hbar402 offers no HBAR payment");
+      return { amount: Number(hbar.amount) / 1e8, payTo: hbar.payTo };
+    },
+    async pay(agent, amount, signal) {
+      const buyer = createBuyer(agent.keys, { maxTinybarPerPayment: hbarToTinybars(amount) });
+      const purchase = await buyer.buy<{ usd?: unknown }>(FRESH_CHECK_URL, { signal });
+      const usd = purchase.body?.usd;
+      return { txId: purchase.txId, usd: typeof usd === "number" && usd > 0 ? usd : undefined };
+    },
+  };
+}

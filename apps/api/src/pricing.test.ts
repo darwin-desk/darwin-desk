@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Fleet } from "./fleet.ts";
 import { agentNameFromPath, autoPrice, counterpartyType, hbarToTinybars, quoteFor, signalHash } from "./pricing.ts";
+import { HBAR402_PAY_TO } from "@darwin/fleet";
 import { buildCostEvent, buildSaleEvent } from "@darwin/runway";
 import type { LedgerEvent, Mode, Signal } from "@darwin/shared";
 
@@ -122,17 +123,17 @@ function agentWith(mode: Mode, pricePolicy: "demand" | "fixed" = "demand") {
 }
 
 test("autoPrice leaves a fixed-price agent alone even at a loss", () => {
-  assert.equal(autoPrice(agentWith("BALANCED", "fixed"), ledger(0.05), NOW, "reprice_x"), null);
-  assert.equal(autoPrice(agentWith("SURVIVAL", "fixed"), ledger(0.05), NOW, "reprice_x"), null);
+  assert.equal(autoPrice(agentWith("BALANCED", "fixed"), ledger(0.05), NOW, "reprice_x", 0), null);
+  assert.equal(autoPrice(agentWith("SURVIVAL", "fixed"), ledger(0.05), NOW, "reprice_x", 0), null);
 });
 
 test("autoPrice keeps the price when it covers the cost per sale", () => {
-  assert.equal(autoPrice(agentWith("BALANCED"), ledger(0.004), NOW, "reprice_x"), null);
-  assert.equal(autoPrice(agentWith("SURPLUS"), ledger(0.004), NOW, "reprice_x"), null);
+  assert.equal(autoPrice(agentWith("BALANCED"), ledger(0.004), NOW, "reprice_x", 0), null);
+  assert.equal(autoPrice(agentWith("SURPLUS"), ledger(0.004), NOW, "reprice_x", 0), null);
 });
 
 test("autoPrice reprices a loss to cost times one plus the target margin and records LOSS_MAKING", () => {
-  const change = autoPrice(agentWith("BALANCED"), ledger(0.05), NOW, "reprice_x");
+  const change = autoPrice(agentWith("BALANCED"), ledger(0.05), NOW, "reprice_x", 0);
   assert.equal(change?.price, 0.06);
   assert.deepEqual(change?.event, {
     intent_id: "reprice_x",
@@ -157,9 +158,43 @@ test("autoPrice reprices a loss to cost times one plus the target margin and rec
 });
 
 test("autoPrice in SURVIVAL prices at cost, recording LOSS_MAKING only when the old price was below it", () => {
-  const below = autoPrice(agentWith("SURVIVAL"), ledger(0.05), NOW, "reprice_x");
+  const below = autoPrice(agentWith("SURVIVAL"), ledger(0.05), NOW, "reprice_x", 0);
   assert.equal(below?.price, 0.05);
   assert.equal(below?.event?.action_taken, "AUTO_REPRICE 0.01 -> 0.05");
   assert.equal(below?.event?.mode, "SURVIVAL");
-  assert.deepEqual(autoPrice(agentWith("SURVIVAL"), ledger(0.004), NOW, "reprice_x"), { price: 0.004, event: null });
+  assert.deepEqual(autoPrice(agentWith("SURVIVAL"), ledger(0.004), NOW, "reprice_x", 0), { price: 0.004, event: null });
+});
+
+// A completed period with a 0.002 model call, one 0.01 sale and that sale's 0.01 fresh check.
+function ledgerWithFreshCheck(): LedgerEvent[] {
+  const common = { agent: "news.darwin.eth", runwayCalls: 0, mode: "BALANCED" as Mode };
+  const fresh = buildCostEvent({
+    ...common,
+    intentId: "fresh_s1",
+    vendor: HBAR402_PAY_TO,
+    estimated: 0.01,
+    cap: 0.01,
+    settled: 0.01,
+    txId: "0.0.9185802@1",
+    ts: "2026-12-04T11:00:01Z",
+    actionTaken: "fresh check hbar402 hbar-spot",
+  });
+  return [...ledger(0.002).slice(0, 2), fresh];
+}
+
+test("autoPrice counts a fresh check once, as marginal cost, not again in the period's production cost", () => {
+  // Fixed cost stays the model call's 0.002; counting the check there too would make it 0.012.
+  const change = autoPrice(agentWith("BALANCED"), ledgerWithFreshCheck(), NOW, "reprice_x", 0.01);
+  assert.equal(change?.event?.allocated_fixed_cost, 0.002);
+  assert.equal(change?.event?.marginal_cost, 0.01);
+});
+
+test("a 0.01 price with a 0.01 fresh check is LOSS_MAKING and reprices by repriceOnLoss", () => {
+  const change = autoPrice(agentWith("BALANCED"), ledgerWithFreshCheck(), NOW, "reprice_x", 0.01);
+  // (c_marginal + C_fixed / N) x (1 + m) = (0.01 + 0.002) x 1.2
+  assert.equal(change?.price, 0.0144);
+  assert.equal(change?.event?.reconciliation, "LOSS_MAKING");
+  assert.equal(change?.event?.action_taken, "AUTO_REPRICE 0.01 -> 0.0144");
+  // Without the check the same ledger covers its cost and the price stays.
+  assert.equal(autoPrice(agentWith("BALANCED"), ledgerWithFreshCheck(), NOW, "reprice_x", 0), null);
 });

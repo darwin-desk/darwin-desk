@@ -4,9 +4,13 @@
 import { buildBlockedCostEvent, checkSpend, initialShieldState, type ShieldPolicy } from "@darwin/runway";
 import type { LedgerEvent, Mode } from "@darwin/shared";
 
-// Model calls are the only outbound spend, and only to the treasury.
+// hbar402's revenue account: the seller API pays it for the per-sale fresh check.
+export const HBAR402_PAY_TO = "0.0.9841120";
+
+// Outbound spend goes to two payees only: model calls to the treasury (fleet) and the
+// per-sale fresh check to hbar402 (seller API). Each process keeps its own shield state.
 export function fleetShieldPolicy(treasury: string): ShieldPolicy {
-  return { perCallLimit: 0.01, dailyLimit: 2, allowedVendors: [treasury] };
+  return { perCallLimit: 0.01, dailyLimit: 2, allowedVendors: [treasury, HBAR402_PAY_TO] };
 }
 
 export interface ShieldDemoInput {
