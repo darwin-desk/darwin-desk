@@ -5,7 +5,7 @@ import type { FleetAggregate, FleetKind } from "./lab.ts";
 
 const WIDTH = 880;
 const PANEL_HEIGHT = 230;
-const MARGIN = { top: 56, right: 120, bottom: 36, left: 64 };
+const MARGIN = { top: 104, right: 120, bottom: 36, left: 64 };
 const GAP = 52;
 const LABELS: Record<FleetKind, string> = { evolved: "Evolved", static: "Static", random: "Random" };
 // Categorical slots 1-3 of the reference palette (light / dark), valid for every pair.
@@ -15,14 +15,13 @@ const COLORS: Record<FleetKind, [string, string]> = {
   random: ["#00b894", "#00a888"],
 };
 
-function niceTicks(min: number, max: number, count = 5): number[] {
-  if (min === max) return [min];
+function niceTicks(min: number, max: number, count = 5): { ticks: number[]; decimals: number } {
   const raw = (max - min) / count;
   const magnitude = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 2.5, 5, 10].map((m) => m * magnitude).find((s) => s >= raw)!;
   const ticks: number[] = [];
   for (let v = Math.ceil(min / step) * step; v <= max + step * 1e-9; v += step) ticks.push(Number(v.toFixed(10)));
-  return ticks;
+  return { ticks, decimals: Math.max(0, -Math.floor(Math.log10(step))) };
 }
 
 const fmt = (v: number, decimals: number): string => (Object.is(v, -0) ? 0 : v).toFixed(decimals);
@@ -40,13 +39,12 @@ export function renderChart(aggregates: readonly FleetAggregate[], subtitle: str
     title: string,
     pick: (p: FleetAggregate["series"][number]) => { mean: number; low: number; high: number },
     scale: number,
-    decimals: number,
   ): string => {
     const values = aggregates.flatMap((a) => a.series.flatMap((p) => [pick(p).low, pick(p).high].map((v) => v * scale)));
     let min = Math.min(0, ...values);
     let max = Math.max(0, ...values);
     if (min === max) max = min + 1;
-    const ticks = niceTicks(min, max);
+    const { ticks, decimals } = niceTicks(min, max);
     min = Math.min(min, ticks[0]!);
     max = Math.max(max, ticks.at(-1)!);
     const y = (v: number): number => top + PANEL_HEIGHT - ((v * scale - min) / (max - min)) * PANEL_HEIGHT;
@@ -80,15 +78,21 @@ export function renderChart(aggregates: readonly FleetAggregate[], subtitle: str
 
   const top1 = MARGIN.top;
   const top2 = MARGIN.top + PANEL_HEIGHT + GAP;
-  const years: string[] = [];
+  const axisY = top2 + PANEL_HEIGHT + 20;
+  const years: string[] = [
+    `<text class="tick" x="${MARGIN.left}" y="${axisY}">${new Date(t0).toISOString().slice(0, 10)}</text>`,
+    `<text class="tick" x="${WIDTH - MARGIN.right}" y="${axisY}" text-anchor="end">${new Date(t1).toISOString().slice(0, 10)}</text>`,
+  ];
+  // Year starts, unless too close to the end dates to read.
   for (let year = new Date(t0).getUTCFullYear() + 1; Date.UTC(year, 0, 1) <= t1; year++) {
-    const tx = x(Date.UTC(year, 0, 1)).toFixed(1);
-    years.push(`<text class="tick" x="${tx}" y="${top2 + PANEL_HEIGHT + 20}" text-anchor="middle">${year}</text>`);
+    const tx = x(Date.UTC(year, 0, 1));
+    if (tx - MARGIN.left < 90 || WIDTH - MARGIN.right - tx < 90) continue;
+    years.push(`<text class="tick" x="${tx.toFixed(1)}" y="${axisY}" text-anchor="middle">${year}</text>`);
   }
   const legend = aggregates
     .map((a, i) => {
-      const lx = MARGIN.left + 260 + i * 110;
-      return `<line class="line ${a.kind}" x1="${lx}" x2="${lx + 18}" y1="22" y2="22"/><text class="label" x="${lx + 24}" y="26">${LABELS[a.kind]}</text>`;
+      const lx = MARGIN.left + i * 110;
+      return `<line class="line ${a.kind}" x1="${lx}" x2="${lx + 18}" y1="62" y2="62"/><text class="label" x="${lx + 24}" y="66">${LABELS[a.kind]}</text>`;
     })
     .join("");
   const colorRules = (dark: 0 | 1): string =>
@@ -120,8 +124,8 @@ ${colorRules(1)}
 <text class="title" x="${MARGIN.left}" y="26">Darwin Lab</text>
 <text class="sub" x="${MARGIN.left}" y="42">${subtitle}</text>
 ${legend}
-${panel(top1, "Cumulative net ledger (HBAR)", (p) => p.netLedger, 1, 2)}
-${panel(top2, "Survival rate (%)", (p) => p.survivalRate, 100, 0)}
+${panel(top1, "Cumulative net ledger (HBAR)", (p) => p.netLedger, 1)}
+${panel(top2, "Survival rate (%)", (p) => p.survivalRate, 100)}
 ${years.join("\n")}
 </svg>
 `;
