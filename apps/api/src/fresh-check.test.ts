@@ -4,7 +4,14 @@ import { fleetShieldPolicy, HBAR402_PAY_TO } from "@darwin/fleet";
 import { summarize } from "@darwin/runway";
 import type { LedgerEvent, Mode } from "@darwin/shared";
 import type { FleetAgent } from "./fleet.ts";
-import { createFreshCheck, FRESH_CHECK_ACTION, FRESH_CHECK_TIMEOUT_ACTION, type FreshCheckDeps } from "./fresh-check.ts";
+import {
+  createFreshCheck,
+  FRESH_CHECK_ACTION,
+  FRESH_CHECK_QUOTE_TIMEOUT_MS,
+  FRESH_CHECK_SETTLE_TIMEOUT_MS,
+  FRESH_CHECK_TIMEOUT_ACTION,
+  type FreshCheckDeps,
+} from "./fresh-check.ts";
 
 function agent(mode: Mode): FleetAgent {
   return {
@@ -142,4 +149,59 @@ test("a signal is stale once HBAR/USD moved more than 3% from its first sale's p
   assert.equal((await check(news, "h1", "tx2")).status, "fresh"); // +2%
   assert.deepEqual(await check(news, "h1", "tx3"), { status: "stale", stale: true, marginalCost: 0.01 }); // -3.5%
   assert.equal((await check(news, "h2", "tx4")).status, "fresh"); // a new signal takes a new reference
+});
+
+// Resolves once the abort signal fires, rejecting like an aborted fetch.
+function untilAborted(signal: AbortSignal): Promise<never> {
+  return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+}
+const settle = () => new Promise((done) => setImmediate(done));
+
+test("before the payment is sent, a slow hbar402 is cut off after 5 s and nothing is written", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { deps, published, calls } = fake(0.01, []);
+  deps.quote = (signal) => untilAborted(signal);
+  const pending = createFreshCheck(deps)(agent("BALANCED"), "h1", "0.0.7777@1");
+  await settle();
+  t.mock.timers.tick(FRESH_CHECK_QUOTE_TIMEOUT_MS);
+  assert.deepEqual(await pending, { status: "unavailable", stale: false, marginalCost: 0 });
+  assert.equal(calls.pay, 0);
+  assert.equal(published.length, 0);
+});
+
+test("after the payment is sent, the check waits 15 s for settlement, not 5 s", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { deps, published } = fake(0.01, []);
+  let aborted = false;
+  let answer: ((value: { txId: string; usd: number }) => void) | undefined;
+  deps.pay = (_agent, _amount, signal, onSent) => {
+    onSent();
+    signal.addEventListener("abort", () => {
+      aborted = true;
+    });
+    return new Promise((resolve) => {
+      answer = resolve;
+    });
+  };
+  const pending = createFreshCheck(deps)(agent("BALANCED"), "h1", "0.0.7777@1");
+  await settle();
+  t.mock.timers.tick(FRESH_CHECK_QUOTE_TIMEOUT_MS + 1);
+  assert.equal(aborted, false);
+  answer!({ txId: "0.0.9185802@1796501164.227656621", usd: 0.1 });
+  assert.deepEqual(await pending, { status: "fresh", stale: false, marginalCost: 0.01 });
+  assert.equal(published[0].tx_id, "0.0.9185802@1796501164.227656621");
+});
+
+test("a settlement slower than 15 s after the payment is sent is aborted and written UNVERIFIED", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { deps, published } = fake(0.01, []);
+  deps.pay = (_agent, _amount, signal, onSent) => {
+    onSent();
+    return untilAborted(signal);
+  };
+  const pending = createFreshCheck(deps)(agent("BALANCED"), "h1", "0.0.7777@1");
+  await settle();
+  t.mock.timers.tick(FRESH_CHECK_SETTLE_TIMEOUT_MS);
+  assert.deepEqual(await pending, { status: "unavailable", stale: false, marginalCost: 0.01 });
+  assert.equal(published[0].reconciliation, "UNVERIFIED");
 });
