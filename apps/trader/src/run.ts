@@ -356,6 +356,8 @@ async function main(): Promise<void> {
         operatorId: trader.accountId,
         decisionsTopicId,
         publishDecision,
+        // The stop read above can be minutes old by the swap (signal buys, Gemini).
+        isStopped: async () => TraderControl.parse(await readRawControl(controlPath)).emergencyStop,
       };
       const approved = review.approved;
       if (approved !== null && !control.emergencyStop && !noSwap) {
