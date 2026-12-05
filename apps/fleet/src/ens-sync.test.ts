@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { compareClaims, parseMetrics, recomputeClaim } from "@darwin/ens";
+import { buildCostEvent, buildRepriceEvent, buildSaleEvent } from "@darwin/runway";
 import { ENS_KEYS, type AgentRecord } from "@darwin/shared";
 import { diffRecords, planAgentRecords } from "./ens-sync.ts";
 
@@ -87,4 +89,70 @@ test("diffRecords skips equal values and returns only changed or missing records
   const changed = diffRecords(target, { price: "0.02 HBAR", mode: null, metrics: target.metrics });
   assert.deepEqual(changed.changed, { price: "0.01 HBAR", mode: "BALANCED" });
   assert.deepEqual(changed.unchanged, ["metrics"]);
+});
+
+test("the claim ens-sync writes equals the buyer's recompute of the same ledger", () => {
+  const ts = "2026-12-05T20:00:00Z";
+  const cost = buildCostEvent({
+    intentId: "c1",
+    agent: "news",
+    vendor: "0.0.9000",
+    estimated: 0.001,
+    cap: 0.002,
+    settled: 0.001,
+    runwayCalls: 2061,
+    mode: "BALANCED",
+    txId: "0.0.1001@1.0",
+    ts,
+  });
+  const sale = buildSaleEvent({
+    intentId: "s1",
+    agent: "news",
+    counterparty: "0.0.4004",
+    counterpartyType: "EXTERNAL",
+    quoted: 0.01,
+    authorized: 0.01,
+    settled: 0.01,
+    marginalCost: 0,
+    allocatedFixedCost: 0,
+    stale: false,
+    runwayCalls: 0,
+    mode: "BALANCED",
+    txId: "0.0.4004@2.0",
+    ts,
+  });
+  const reprice = buildRepriceEvent({
+    intentId: "p1",
+    agent: "news",
+    agentAccountId: "0.0.1001",
+    oldPrice: 0.01,
+    newPrice: 0.012,
+    marginalCost: 0.01,
+    allocatedFixedCost: 0.001,
+    actionTaken: "AUTO_REPRICE 0.01 -> 0.012",
+    runwayCalls: 0,
+    mode: "BALANCED",
+    ts,
+  });
+  const ledger = [cost, sale, reprice];
+  const claimFor = (record: AgentRecord, events: typeof ledger) =>
+    parseMetrics(
+      planAgentRecords(
+        { record, ledgerTopicId: "0.0.2002" },
+        { parentName: "darwin.eth", publicApiUrl: "http://localhost:4021", agentAddress, actualClaim: recomputeClaim(events) },
+      ).agentRecords[ENS_KEYS.metrics],
+    )!;
+
+  const honest = claimFor(baseRecord, ledger);
+  assert.deepEqual(honest, recomputeClaim(ledger));
+  assert.equal(honest.runwayCalls, 2061);
+  assert.equal(compareClaims(honest, recomputeClaim(ledger)).status, "VERIFIED");
+  // Synced before the reprice marker, read after it: the runway used to drop to 0 here.
+  assert.equal(
+    compareClaims(claimFor(baseRecord, [sale, cost]), recomputeClaim([sale, cost, reprice])).status,
+    "VERIFIED",
+  );
+
+  const control: AgentRecord = { ...baseRecord, name: "control", ensName: "control.darwin.eth", role: "control" };
+  assert.equal(compareClaims(claimFor(control, ledger), recomputeClaim(ledger)).status, "VERIFY_FAILED");
 });

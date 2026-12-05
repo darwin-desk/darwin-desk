@@ -149,8 +149,8 @@ export interface RevenueSummary {
 
 // No money moved (BLOCKED, REPLAY, the LOSS_MAKING reprice marker) or the settled
 // amount is unproven (MISMATCH); PAID_NOT_DELIVERED still counts, because the
-// payment did settle.
-const UNCOUNTED: ReadonlySet<Reconciliation> = new Set<Reconciliation>([
+// payment did settle. packages/ens verify.ts reads the same set.
+export const UNCOUNTED: ReadonlySet<Reconciliation> = new Set<Reconciliation>([
   "BLOCKED",
   "REPLAY",
   "MISMATCH",
