@@ -61,8 +61,10 @@ export async function readTopicJson<T>(
         consensusTimestamp: String(message.consensus_timestamp),
         value: decodeTopicMessage(String(message.message), parse),
       });
-    } catch {
-      // One malformed or unparsable message must not block the whole reader.
+    } catch (error) {
+      // One malformed or unparsable message must not block the whole reader,
+      // but a schema drift must show up in the logs instead of as an empty list.
+      console.warn(`topic ${topicId} seq ${String(message.sequence_number)} skipped: ${String(error)}`);
     }
   }
   return messages;
