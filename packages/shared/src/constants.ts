@@ -31,3 +31,7 @@ export const NETWORKS = {
   marketData: "mainnet",
   ensChainId: 11155111,
 } as const;
+
+// A panel approval, and a proposal waiting for one, lapse after this long: the
+// market has moved on, so the trader drops them instead of trading late.
+export const APPROVAL_TTL_MS = 30 * 60_000;

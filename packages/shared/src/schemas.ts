@@ -149,6 +149,25 @@ export const TraderDecision = z.object({
   txId: z.string().nullable(),
 });
 
+// data/trader-control.json, shared by the API and the trader: the API owns
+// emergencyStop and approvals, the trader owns pending; each rewrites only its own
+// field. A trade above the approval threshold waits in pending for the panel.
+export const PendingTrade = z.object({
+  proposalId: z.string().min(1),
+  amountHbar: amount,
+  direction: z.enum(["HBAR_TO_SAUCE", "SAUCE_TO_HBAR"]),
+  edge: z.number(),
+  rationale: z.string(),
+  signalsUsed: z.array(z.string()),
+  createdAt: isoTime,
+});
+
+export const TraderControl = z.object({
+  emergencyStop: z.boolean().default(false),
+  approvals: z.array(z.object({ proposalId: z.string().min(1), approvedAt: isoTime })).default([]),
+  pending: z.array(PendingTrade).default([]),
+});
+
 export const LineageEvent = z.object({
   type: z.enum(["BIRTH", "RETIREMENT", "BIRTH_REJECTED"]),
   agent: z.string().min(1),
@@ -176,3 +195,5 @@ export type AgentRecord = z.infer<typeof AgentRecord>;
 export type Quote = z.infer<typeof Quote>;
 export type TraderDecision = z.infer<typeof TraderDecision>;
 export type LineageEvent = z.infer<typeof LineageEvent>;
+export type PendingTrade = z.infer<typeof PendingTrade>;
+export type TraderControl = z.infer<typeof TraderControl>;

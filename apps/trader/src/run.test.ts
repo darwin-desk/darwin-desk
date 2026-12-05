@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createGuardrailState, evaluateGuardrails } from "./guardrails.ts";
 import { ruleBasedProposal, type CombinedSignalSummary } from "./policy.ts";
-import { createTradeProposer, sellerBetasFromResolutions } from "./run.ts";
+import { createTradeProposer, GUARDRAILS, sellerBetasFromResolutions } from "./run.ts";
 
 test("sellerBetasFromResolutions counts wins and losses from committed resolutions only", () => {
   const betas = sellerBetasFromResolutions([
@@ -54,4 +55,57 @@ test("createTradeProposer falls back to ruleBasedProposal when Gemini errors", a
   });
 
   assert.deepEqual(await proposer(combined, []), ruleBasedProposal(combined, 0.5));
+});
+
+test("the runner sizes trades up to MAX_POSITION_HBAR and sends 0.5-1 HBAR to the panel", async () => {
+  const combined: CombinedSignalSummary = {
+    direction: "BUY",
+    score: 0.8,
+    edge: 0.6,
+    weightedConfidence: 0.75,
+    signalCount: 1,
+  };
+  const geminiProposing = (amountHbar: number) =>
+    createTradeProposer({
+      geminiApiKey: "fake-key",
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        action: "TRADE",
+                        direction: "HBAR_TO_SAUCE",
+                        amountHbar,
+                        confidence: 0.8,
+                        rationale: "test",
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+        ),
+    });
+
+  // Not cut to the 0.5 HBAR approval threshold any more; still capped at the position limit.
+  assert.equal((await geminiProposing(0.8)(combined, [])).amountHbar, 0.8);
+  assert.equal((await geminiProposing(3)(combined, [])).amountHbar, GUARDRAILS.maxPositionHbar);
+
+  const verdict = (amountHbar: number) =>
+    evaluateGuardrails({
+      proposalId: "prop_size",
+      amountHbar,
+      edge: 0.6,
+      slippageBps: 10,
+      config: GUARDRAILS,
+      state: createGuardrailState(),
+    }).status;
+  assert.equal(verdict(0.8), "NEEDS_APPROVAL");
+  assert.equal(verdict(GUARDRAILS.maxPositionHbar), "NEEDS_APPROVAL");
+  assert.equal(verdict(GUARDRAILS.approvalThresholdHbar), "ALLOW");
 });

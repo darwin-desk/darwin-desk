@@ -11,8 +11,9 @@ import type { Client } from "@hiero-ledger/sdk";
 import { discoverAndVerifyLiveAgents, type EnsPublicClient, type VerifyAgentClaimResult } from "@darwin/ens";
 import { publishJson } from "@darwin/hedera";
 import type { BuyResult } from "@darwin/sdk";
-import { TraderDecision, type TraderDecision as TraderDecisionType } from "@darwin/shared";
+import { TraderDecision, type PendingTrade, type TraderDecision as TraderDecisionType } from "@darwin/shared";
 import {
+  approveProposal,
   evaluateGuardrails,
   type GuardrailConfig,
   type GuardrailState,
@@ -41,15 +42,6 @@ import {
   type SwapQuote,
 } from "./saucerswap.ts";
 
-export interface PendingApproval {
-  proposalId: string;
-  proposal: TradeProposal;
-  quote: SwapQuote;
-  signalsUsed: string[];
-  rationaleHash: string;
-  createdAt: string;
-}
-
 export interface TraderCycleOptions {
   /** ENS discovery & T08 verification (default: discoverAndVerifyLiveAgents). */
   discoverAndVerify?: () => Promise<VerifyAgentClaimResult[]>;
@@ -76,7 +68,7 @@ export interface TraderCycleOptions {
   proposeTrade?: (combined: CombinedSignalSummary, signals: readonly WeightedSignal[]) => Promise<TradeProposal>;
 
   /** SaucerSwap quote + swap (injectable for tests; defaults to live SaucerSwap V2 testnet). */
-  quoteTrade?: (proposal: TradeProposal) => Promise<SwapQuote>;
+  quoteTrade?: (proposal: Pick<TradeProposal, "direction" | "amountHbar">) => Promise<SwapQuote>;
   executeTrade?: (quote: SwapQuote) => Promise<SwapExecutionResult>;
   hederaClient?: Client;
   operatorId?: string;
@@ -85,6 +77,8 @@ export interface TraderCycleOptions {
   decisionsTopicId?: string;
   publishDecision?: (decision: TraderDecisionType) => Promise<{ sequenceNumber: number; txId: string }>;
   proposalId?: string;
+  /** The emergency stop was already on last cycle, so its NO_TRADE is not repeated. */
+  wasStopped?: boolean;
   now?: () => Date;
 }
 
@@ -94,7 +88,7 @@ export interface TraderCycleResult {
   combined: CombinedSignalSummary;
   proposal: TradeProposal | null;
   guardrailVerdict: GuardrailVerdict | null;
-  pendingApproval: PendingApproval | null;
+  pendingApproval: PendingTrade | null;
   swap: SwapExecutionResult | null;
   decisions: TraderDecisionType[];
   exploration: ExplorationBudget;
@@ -102,11 +96,26 @@ export interface TraderCycleResult {
 
 const pct = (n: number): string => `${(n * 100).toFixed(2)}%`;
 
-export async function runTraderCycle(options: TraderCycleOptions): Promise<TraderCycleResult> {
-  const now = options.now ?? (() => new Date());
-  const decisions: TraderDecisionType[] = [];
+type ExecutionOptions = Pick<
+  TraderCycleOptions,
+  | "mirrorUrl"
+  | "guardrails"
+  | "guardrailState"
+  | "slippageBps"
+  | "quoteTrade"
+  | "executeTrade"
+  | "hederaClient"
+  | "operatorId"
+  | "decisionsTopicId"
+  | "publishDecision"
+  | "now"
+>;
 
-  const emitDecision = async (decision: TraderDecisionType): Promise<TraderDecisionType> => {
+function decisionEmitter(
+  options: ExecutionOptions,
+  decisions: TraderDecisionType[],
+): (decision: TraderDecisionType) => Promise<TraderDecisionType> {
+  return async (decision) => {
     const validated = TraderDecision.parse(decision);
     decisions.push(validated);
     if (options.publishDecision) {
@@ -116,6 +125,127 @@ export async function runTraderCycle(options: TraderCycleOptions): Promise<Trade
     }
     return validated;
   };
+}
+
+type QuoteOutcome = { ok: true; quote: SwapQuote } | { ok: false; reason: string; detail: string };
+
+async function quoteFor(
+  options: ExecutionOptions,
+  proposal: Pick<TradeProposal, "direction" | "amountHbar">,
+): Promise<QuoteOutcome> {
+  if (options.quoteTrade) return { ok: true, quote: await options.quoteTrade(proposal) };
+  if (proposal.direction === "HOLD") return { ok: false, reason: "HOLD", detail: "nothing to swap" };
+  const accountStatus = options.operatorId
+    ? await fetchAccountSwapStatus(options.mirrorUrl, options.operatorId)
+    : undefined;
+  return quoteSwapForProposal({
+    mirrorUrl: options.mirrorUrl,
+    direction: proposal.direction,
+    amountHbar: proposal.amountHbar,
+    slippageBps: options.slippageBps,
+    accountStatus,
+  });
+}
+
+async function swapFor(options: ExecutionOptions, quote: SwapQuote): Promise<SwapExecutionResult> {
+  if (options.executeTrade) return options.executeTrade(quote);
+  if (!options.hederaClient || !options.operatorId) {
+    throw new Error("provide executeTrade or both hederaClient and operatorId");
+  }
+  return executeSwap({ client: options.hederaClient, mirrorUrl: options.mirrorUrl, operatorId: options.operatorId, quote });
+}
+
+export interface ApprovedTradeResult {
+  guardrailVerdict: GuardrailVerdict | null;
+  swap: SwapExecutionResult | null;
+  decisions: TraderDecisionType[];
+}
+
+// A panel-approved proposal is traded on a fresh quote, never the one it was
+// proposed with, and must pass every guardrail again (only approval is given).
+export async function runApprovedTrade(options: ExecutionOptions, pending: PendingTrade): Promise<ApprovedTradeResult> {
+  const now = options.now ?? (() => new Date());
+  const decisions: TraderDecisionType[] = [];
+  const emitDecision = decisionEmitter(options, decisions);
+  const noTrade = (rationale: string, reason: string) =>
+    emitDecision({
+      id: pending.proposalId,
+      ts: now().toISOString(),
+      action: "NO_TRADE",
+      seller: null,
+      rationaleHash: rationaleHash(`${pending.rationale} [${rationale}]`),
+      reason,
+      signalsUsed: pending.signalsUsed,
+      claimCheck: null,
+      txId: null,
+    });
+
+  const quoted = await quoteFor(options, pending);
+  if (!quoted.ok) {
+    await noTrade(`${quoted.reason}: ${quoted.detail}`, `QUOTE_${quoted.reason}`);
+    return { guardrailVerdict: null, swap: null, decisions };
+  }
+  const verdict = evaluateGuardrails({
+    proposalId: pending.proposalId,
+    amountHbar: pending.amountHbar,
+    edge: pending.edge,
+    slippageBps: quoted.quote.slippageBps,
+    config: options.guardrails,
+    state: approveProposal(options.guardrailState, pending.proposalId),
+    now: now(),
+  });
+  if (verdict.status !== "ALLOW") {
+    const reason = verdict.status === "BLOCKED" ? verdict.reason : verdict.status;
+    await noTrade(`BLOCKED:${reason}`, `GUARDRAIL_${reason}`);
+    return { guardrailVerdict: verdict, swap: null, decisions };
+  }
+  const swap = await swapFor(options, quoted.quote);
+  await emitDecision({
+    id: pending.proposalId,
+    ts: now().toISOString(),
+    action: "TRADE",
+    seller: null,
+    rationaleHash: rationaleHash(pending.rationale),
+    reason: `APPROVED_TRADE amount=${pending.amountHbar} HBAR`,
+    signalsUsed: pending.signalsUsed,
+    claimCheck: null,
+    txId: swap.txId,
+  });
+  return { guardrailVerdict: verdict, swap, decisions };
+}
+
+export async function runTraderCycle(options: TraderCycleOptions): Promise<TraderCycleResult> {
+  const now = options.now ?? (() => new Date());
+  const decisions: TraderDecisionType[] = [];
+  const emitDecision = decisionEmitter(options, decisions);
+
+  // Emergency stop: no signal purchases and no trades; recorded once when it turns on.
+  if (options.guardrails.emergencyStop || options.guardrailState.emergencyStop) {
+    if (!options.wasStopped) {
+      await emitDecision({
+        id: `stop_${Date.now()}_${randomUUID().slice(0, 8)}`,
+        ts: now().toISOString(),
+        action: "NO_TRADE",
+        seller: null,
+        rationaleHash: rationaleHash("emergency stop is active"),
+        reason: "EMERGENCY_STOP",
+        signalsUsed: [],
+        claimCheck: null,
+        txId: null,
+      });
+    }
+    return {
+      verifications: [],
+      boughtSignals: [],
+      combined: combineSignals([]),
+      proposal: null,
+      guardrailVerdict: null,
+      pendingApproval: null,
+      swap: null,
+      decisions,
+      exploration: options.exploration,
+    };
+  }
 
   // Steps 1-3: ENS discovery + HCS claim verification (VERIFY_FAILED published inside T08 helper).
   const verifications = options.discoverAndVerify
@@ -297,46 +427,32 @@ export async function runTraderCycle(options: TraderCycleOptions): Promise<Trade
   }
 
   // Step 6: Quote first, then evaluate all guardrails (including panel approval threshold).
-  let quote: SwapQuote;
-  if (options.quoteTrade) {
-    quote = await options.quoteTrade(proposal);
-  } else {
-    const accountStatus = options.operatorId
-      ? await fetchAccountSwapStatus(options.mirrorUrl, options.operatorId)
-      : undefined;
-    const quoted = await quoteSwapForProposal({
-      mirrorUrl: options.mirrorUrl,
-      direction: proposal.direction,
-      amountHbar: proposal.amountHbar,
-      slippageBps: options.slippageBps,
-      accountStatus,
+  const quoted = await quoteFor(options, proposal);
+  if (!quoted.ok) {
+    await emitDecision({
+      id: options.proposalId ?? `notrade_${Date.now()}_${randomUUID().slice(0, 8)}`,
+      ts: now().toISOString(),
+      action: "NO_TRADE",
+      seller: null,
+      rationaleHash: rationaleHash(`${proposal.rationale} [${quoted.reason}: ${quoted.detail}]`),
+      reason: `QUOTE_${quoted.reason}`,
+      signalsUsed,
+      claimCheck: null,
+      txId: null,
     });
-    if (!quoted.ok) {
-      await emitDecision({
-        id: options.proposalId ?? `notrade_${Date.now()}_${randomUUID().slice(0, 8)}`,
-        ts: now().toISOString(),
-        action: "NO_TRADE",
-        seller: null,
-        rationaleHash: rationaleHash(`${proposal.rationale} [${quoted.reason}: ${quoted.detail}]`),
-        reason: `QUOTE_${quoted.reason}`,
-        signalsUsed,
-        claimCheck: null,
-        txId: null,
-      });
-      return {
-        verifications,
-        boughtSignals,
-        combined,
-        proposal,
-        guardrailVerdict: null,
-        pendingApproval: null,
-        swap: null,
-        decisions,
-        exploration,
-      };
-    }
-    quote = quoted.quote;
+    return {
+      verifications,
+      boughtSignals,
+      combined,
+      proposal,
+      guardrailVerdict: null,
+      pendingApproval: null,
+      swap: null,
+      decisions,
+      exploration,
+    };
   }
+  const quote = quoted.quote;
 
   const proposalId = options.proposalId ?? `prop_${Date.now()}_${randomUUID().slice(0, 8)}`;
   const verdict = evaluateGuardrails({
@@ -350,12 +466,14 @@ export async function runTraderCycle(options: TraderCycleOptions): Promise<Trade
   });
 
   if (verdict.status === "NEEDS_APPROVAL") {
-    const pendingApproval: PendingApproval = {
+    // The quote is not kept: an approved trade is quoted again (runApprovedTrade).
+    const pendingApproval: PendingTrade = {
       proposalId,
-      proposal,
-      quote,
+      amountHbar: proposal.amountHbar,
+      direction: quote.direction,
+      edge: combined.edge,
+      rationale: proposal.rationale,
       signalsUsed,
-      rationaleHash: rHash,
       createdAt: now().toISOString(),
     };
     await emitDecision({
@@ -408,19 +526,7 @@ export async function runTraderCycle(options: TraderCycleOptions): Promise<Trade
   }
 
   // Step 7: Execute on SaucerSwap testnet and write TRADE decision with txId to HCS.
-  const swap = options.executeTrade
-    ? await options.executeTrade(quote)
-    : await (() => {
-        if (!options.hederaClient || !options.operatorId) {
-          throw new Error("provide executeTrade or both hederaClient and operatorId");
-        }
-        return executeSwap({
-          client: options.hederaClient,
-          mirrorUrl: options.mirrorUrl,
-          operatorId: options.operatorId,
-          quote,
-        });
-      })();
+  const swap = await swapFor(options, quote);
 
   await emitDecision({
     id: proposalId,

@@ -18,6 +18,8 @@ import {
   quoteSwapForProposal,
   recordExploration,
   recordTradeLoss,
+  reviewPending,
+  runApprovedTrade,
   runTraderCycle,
   setEmergencyStop,
   updateBeta,
@@ -323,7 +325,9 @@ test("runTraderCycle pauses above approvalThresholdHbar until panel approves", a
   const state = createGuardrailState(new Date("2026-12-04T04:00:00Z"));
   const paused = await runTraderCycle({ ...baseOptions, guardrailState: state });
   assert.equal(paused.guardrailVerdict?.status, "NEEDS_APPROVAL");
-  assert.ok(paused.pendingApproval);
+  assert.equal(paused.pendingApproval?.proposalId, "prop-large");
+  assert.equal(paused.pendingApproval?.direction, "HBAR_TO_SAUCE");
+  assert.equal(paused.decisions.at(-1)?.reason, "PENDING_APPROVAL amount=" + paused.proposal?.amountHbar + " HBAR");
   assert.equal(swaps, 0);
 
   const executed = await runTraderCycle({ ...baseOptions, guardrailState: approveProposal(state, "prop-large") });
@@ -434,4 +438,110 @@ test("quoteSwapForProposal guards HBAR/SAUCE balances and sizes SAUCE_TO_HBAR in
     assert.equal(sellQuoted.quote.amountInRaw, 10_000_000n);
     assert.equal(sellQuoted.quote.expectedOutRaw, 20_500_000n);
   }
+});
+
+const pendingTrade = {
+  proposalId: "prop_1",
+  amountHbar: 0.8,
+  direction: "HBAR_TO_SAUCE" as const,
+  edge: 0.4,
+  rationale: "two sellers say SELL",
+  signalsUsed: ["e".repeat(64)],
+  createdAt: "2026-12-04T04:00:00.000Z",
+};
+
+test("runTraderCycle under the emergency stop buys and trades nothing and records it once", async () => {
+  let bought = 0;
+  let swaps = 0;
+  const options = {
+    discoverAndVerify: async (): Promise<VerifyAgentClaimResult[]> => {
+      throw new Error("must not discover while stopped");
+    },
+    mirrorUrl: "https://unused.example",
+    sellerBetas: new Map(),
+    exploration: createExplorationBudget(0.5, new Date("2026-12-04T04:00:00Z")),
+    expectedMoveFor: async () => 0.02,
+    feeFraction: 0.003,
+    guardrails: defaultConfig,
+    guardrailState: setEmergencyStop(createGuardrailState(new Date("2026-12-04T04:00:00Z")), true),
+    slippageBps: 100,
+    buySignal: async () => {
+      bought += 1;
+      throw new Error("must not buy while stopped");
+    },
+    executeTrade: async () => {
+      swaps += 1;
+      throw new Error("must not trade while stopped");
+    },
+    now: () => new Date("2026-12-04T04:00:00Z"),
+  };
+  const first = await runTraderCycle(options);
+  assert.deepEqual(first.decisions.map((d) => [d.action, d.reason]), [["NO_TRADE", "EMERGENCY_STOP"]]);
+  const again = await runTraderCycle({ ...options, wasStopped: true });
+  assert.deepEqual(again.decisions, []);
+  assert.equal(bought, 0);
+  assert.equal(swaps, 0);
+});
+
+test("runApprovedTrade trades an approved proposal on a fresh quote after every guardrail", async () => {
+  const quoted: unknown[] = [];
+  let swaps = 0;
+  const options = {
+    mirrorUrl: "https://unused.example",
+    guardrails: { ...defaultConfig, maxPositionHbar: 1, approvalThresholdHbar: 0.5 },
+    guardrailState: createGuardrailState(new Date("2026-12-04T04:10:00Z")),
+    slippageBps: 100,
+    quoteTrade: async (proposal: { direction: string; amountHbar: number }) => {
+      quoted.push(proposal);
+      return {
+        direction: "HBAR_TO_SAUCE" as const,
+        amountInRaw: 80_000_000n,
+        expectedOutRaw: 30_000_000n,
+        amountOutMinimumRaw: 29_700_000n,
+        slippageBps: 100,
+        gasEstimate: 90_000n,
+      };
+    },
+    executeTrade: async () => {
+      swaps += 1;
+      return { txId: "0.0.1@3.0", amountOutRaw: 30_000_000n, gasUsed: 195_000 };
+    },
+    now: () => new Date("2026-12-04T04:10:00Z"),
+  };
+  const result = await runApprovedTrade(options, pendingTrade);
+  assert.equal(quoted.length, 1, "quotes again instead of reusing the proposal's quote");
+  assert.equal(result.guardrailVerdict?.status, "ALLOW");
+  assert.equal(swaps, 1);
+  assert.deepEqual(
+    result.decisions.map((d) => [d.id, d.action, d.reason, d.txId]),
+    [["prop_1", "TRADE", "APPROVED_TRADE amount=0.8 HBAR", "0.0.1@3.0"]],
+  );
+
+  // Approval does not lift the other guardrails: a worse fresh quote is refused.
+  const slipped = await runApprovedTrade(
+    { ...options, quoteTrade: async (p) => ({ ...(await options.quoteTrade(p)), slippageBps: 500 }) },
+    pendingTrade,
+  );
+  assert.equal(slipped.guardrailVerdict?.status, "BLOCKED");
+  assert.equal(slipped.decisions[0]?.reason, "GUARDRAIL_SLIPPAGE_LIMIT");
+  assert.equal(swaps, 1);
+});
+
+test("reviewPending keeps a live approval and drops approvals and proposals older than 30 minutes", () => {
+  const stale = { ...pendingTrade, proposalId: "prop_old_unapproved", createdAt: "2026-12-04T03:00:00.000Z" };
+  const waiting = { ...pendingTrade, proposalId: "prop_waiting", createdAt: "2026-12-04T04:20:00.000Z" };
+  const lapsed = { ...pendingTrade, proposalId: "prop_lapsed" };
+  const control = {
+    emergencyStop: false,
+    approvals: [
+      { proposalId: "prop_lapsed", approvedAt: "2026-12-04T04:00:00.000Z" },
+      { proposalId: "prop_1", approvedAt: "2026-12-04T04:20:00.000Z" },
+    ],
+    pending: [stale, lapsed, pendingTrade, waiting],
+  };
+  const review = reviewPending(control, new Date("2026-12-04T04:31:00Z"));
+  assert.equal(review.approved?.proposalId, "prop_1");
+  assert.deepEqual(review.expiredApprovals.map((p) => p.proposalId), ["prop_lapsed"]);
+  assert.deepEqual(review.expiredPending.map((p) => p.proposalId), ["prop_old_unapproved"]);
+  assert.deepEqual(review.live.map((p) => p.proposalId), ["prop_1", "prop_waiting"]);
 });

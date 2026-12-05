@@ -10,10 +10,11 @@ import { decodePaymentSignatureHeader, type HTTPRequestContext, type RoutesConfi
 import { paymentMiddleware, x402ResourceServer } from "@x402/express";
 import { ExactHederaScheme } from "@x402/hedera/exact/server";
 import { publishJson } from "@darwin/hedera";
-import type { LedgerEvent, Signal } from "@darwin/shared";
+import { APPROVAL_TTL_MS, type LedgerEvent, type Signal, type TraderDecision } from "@darwin/shared";
 import { buildSaleEvent, readAllLedgerEvents } from "@darwin/runway";
 import { findAgent, publicFleet, saveAgentPrice, type Fleet, type FleetAgent } from "./fleet.ts";
 import { registerReadRoutes } from "./reads.ts";
+import { readTraderControl, updateTraderControl } from "./trader-control.ts";
 import { agentNameFromPath, autoPrice, counterpartyType, hbarToTinybars, quoteFor, signalHash } from "./pricing.ts";
 
 const NETWORK = "hedera:testnet";
@@ -35,8 +36,10 @@ export interface AppDeps {
   latestSignal: (agent: string) => Promise<Signal | null>;
   /** Manual evolution trigger (SPEC.md §8, T17): POST /v1/evolution/run. */
   runEvolution?: () => Promise<unknown>;
-  /** Bearer token guarding the trigger; the server passes DARWIN_ADMIN_TOKEN. */
+  /** Bearer token guarding the trigger and the trader controls; the server passes DARWIN_ADMIN_TOKEN. */
   adminToken?: string;
+  /** data/trader-control.json, shared with the trader; unset disables /v1/trader/control routes. */
+  traderControlPath?: string;
   /** data/fleet.json; with mirrorUrl, enables the price change after each sale (SPEC.md §5). */
   fleetFilePath?: string;
   now?: () => Date;
@@ -166,13 +169,12 @@ export function createApp(deps: AppDeps): express.Express {
     });
   });
 
-  app.post("/v1/evolution/run", async (req, res) => {
-    // The trigger is admin-gated: without a configured token the route stays
-    // disabled, and the token is compared in constant time so a wrong one
-    // reveals nothing about the right one.
+  // Admin routes: without a configured token they stay disabled (503), and the
+  // token is compared in constant time so a wrong one reveals nothing about the right one.
+  const isAdmin = (req: express.Request, res: express.Response, disabled: string): boolean => {
     if (!deps.adminToken) {
-      res.status(503).json({ error: "evolution trigger disabled" });
-      return;
+      res.status(503).json({ error: disabled });
+      return false;
     }
     const header = req.header("authorization");
     const provided = typeof header === "string" && header.startsWith("Bearer ") ? header.slice("Bearer ".length) : "";
@@ -180,8 +182,13 @@ export function createApp(deps: AppDeps): express.Express {
     const candidate = Buffer.from(provided, "utf8");
     if (candidate.length !== expected.length || !timingSafeEqual(candidate, expected)) {
       res.status(401).json({ error: "unauthorized" });
-      return;
+      return false;
     }
+    return true;
+  };
+
+  app.post("/v1/evolution/run", async (req, res) => {
+    if (!isAdmin(req, res, "evolution trigger disabled")) return;
     if (!deps.runEvolution) {
       res.status(503).json({ error: "evolution not configured" });
       return;
@@ -193,6 +200,94 @@ export function createApp(deps: AppDeps): express.Express {
       res.status(500).json({ error: error instanceof Error ? error.message : "evolution failed" });
     }
   });
+
+  // Panel controls for the trader (SPEC.md §4.2 step 6). Every change is recorded
+  // on HCS `decisions` before it takes effect, and one change is written at a time.
+  let controlWrites: Promise<unknown> = Promise.resolve();
+  const controlRoute =
+    (handler: (path: string, req: express.Request, res: express.Response) => Promise<void>) =>
+    (req: express.Request, res: express.Response): void => {
+      const path = deps.traderControlPath;
+      if (path === undefined) {
+        res.status(503).json({ error: "trader control not configured" });
+        return;
+      }
+      if (req.method === "POST" && !isAdmin(req, res, "trader control disabled")) return;
+      const run = controlWrites.then(() => handler(path, req, res));
+      controlWrites = run.catch(() => undefined);
+      run.catch((error) => {
+        console.error("[trader control]", error instanceof Error ? error.message : error);
+        if (!res.headersSent) res.status(500).json({ error: "trader control failed" });
+      });
+    };
+  const publishControlDecision = async (id: string, reason: string): Promise<void> => {
+    if (!deps.fleet.decisionsTopicId) return;
+    const decision: TraderDecision = {
+      id,
+      ts: now().toISOString(),
+      action: "NO_TRADE",
+      seller: null,
+      rationaleHash: null,
+      reason,
+      signalsUsed: [],
+      claimCheck: null,
+      txId: null,
+    };
+    await publishJson(deps.hedera, deps.fleet.decisionsTopicId, decision);
+  };
+
+  app.get(
+    "/v1/trader/control",
+    controlRoute(async (path, _req, res) => {
+      res.json(await readTraderControl(path));
+    }),
+  );
+
+  app.post(
+    "/v1/trader/approve",
+    express.json(),
+    controlRoute(async (path, req, res) => {
+      const proposalId = (req.body as { proposalId?: unknown } | undefined)?.proposalId;
+      if (typeof proposalId !== "string" || proposalId === "") {
+        res.status(400).json({ error: "proposalId must be a non-empty string" });
+        return;
+      }
+      const control = await readTraderControl(path);
+      if (!control.pending.some((p) => p.proposalId === proposalId)) {
+        res.status(404).json({ error: "no pending proposal with that id" });
+        return;
+      }
+      const at = now();
+      const live = control.approvals.filter((a) => at.getTime() - Date.parse(a.approvedAt) <= APPROVAL_TTL_MS);
+      if (live.some((a) => a.proposalId === proposalId)) {
+        res.json(control);
+        return;
+      }
+      await publishControlDecision(`approved_${proposalId}`, `APPROVED ${proposalId}`);
+      res.json(
+        await updateTraderControl(path, { approvals: [...live, { proposalId, approvedAt: at.toISOString() }] }),
+      );
+    }),
+  );
+
+  app.post(
+    "/v1/trader/emergency-stop",
+    express.json(),
+    controlRoute(async (path, req, res) => {
+      const active = (req.body as { active?: unknown } | undefined)?.active;
+      if (typeof active !== "boolean") {
+        res.status(400).json({ error: "active must be a boolean" });
+        return;
+      }
+      const control = await readTraderControl(path);
+      if (control.emergencyStop === active) {
+        res.json(control);
+        return;
+      }
+      await publishControlDecision(`stop_${now().getTime()}`, `EMERGENCY_STOP ${active ? "on" : "off"}`);
+      res.json(await updateTraderControl(path, { emergencyStop: active }));
+    }),
+  );
 
   app.post("/v1/agents/:name/quote", (req, res) => {
     const agent = findAgent(deps.fleet, req.params.name);

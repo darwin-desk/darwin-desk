@@ -51,6 +51,7 @@ const app = createApp({
   latestSignal: (agent) => readLatestSignal(root, agent, Signal.parse),
   adminToken: process.env.DARWIN_ADMIN_TOKEN,
   fleetFilePath: path,
+  traderControlPath: resolve(root, "data", "trader-control.json"),
   runEvolution,
 });
 

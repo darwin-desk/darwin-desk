@@ -1,7 +1,7 @@
 // Local trader runner: persistent testnet account, ENS verification, signal
 // purchases, structured proposals, guardrails and HCS decision publication.
 
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createEnsPublicClient, readEnsEnv } from "@darwin/ens";
@@ -15,9 +15,17 @@ import {
   readTopicJson,
 } from "@darwin/hedera";
 import { createDarwin } from "@darwin/sdk";
-import { Resolution, isCorrect, type Resolution as ResolutionType } from "@darwin/shared";
+import {
+  Resolution,
+  TraderControl,
+  isCorrect,
+  type PendingTrade,
+  type Resolution as ResolutionType,
+  type TraderDecision,
+  type TraderControl as TraderControlType,
+} from "@darwin/shared";
 import type { Client } from "@hiero-ledger/sdk";
-import { createGuardrailState, type GuardrailConfig } from "./guardrails.ts";
+import { createGuardrailState, reviewPending, setEmergencyStop, type GuardrailConfig } from "./guardrails.ts";
 import {
   betaFromHistory,
   buildTradePrompt,
@@ -31,14 +39,14 @@ import {
   type WeightedSignal,
 } from "./policy.ts";
 import { ensureSauceAssociated, SAUCERSWAP_TESTNET } from "./saucerswap.ts";
-import { runTraderCycle, type TraderCycleResult } from "./trader.ts";
+import { runApprovedTrade, runTraderCycle, type TraderCycleResult } from "./trader.ts";
 
 const MAX_POSITION_HBAR = 1;
 // Signal purchases are exploration (see policy.ts), paced over the day.
 const EXPLORATION_HBAR_PER_DAY = 0.5;
 const CYCLE_INTERVAL_MS = 15 * 60_000;
 const FIRST_CYCLE_DELAY_MS = 2 * 60_000;
-const GUARDRAILS: GuardrailConfig = {
+export const GUARDRAILS: GuardrailConfig = {
   maxPositionHbar: MAX_POSITION_HBAR,
   dailyLossLimitHbar: 2,
   minEdge: 0.2,
@@ -150,6 +158,24 @@ async function saveFleet(path: string, fleet: TraderFleet): Promise<void> {
   await writeFile(path, `${JSON.stringify(fleet, null, 2)}\n`, { mode: 0o600 });
 }
 
+// data/trader-control.json (shared with the API); missing means no stop, nothing pending.
+async function readRawControl(path: string): Promise<Record<string, unknown>> {
+  try {
+    return JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+    throw error;
+  }
+}
+
+// The trader owns `pending` only: read-modify-write keeps the API's stop and
+// approvals, and the rename means no reader sees half a file.
+async function savePending(path: string, pending: PendingTrade[]): Promise<void> {
+  const control = { ...TraderControl.parse({}), ...(await readRawControl(path)), pending };
+  await writeFile(`${path}.tmp`, `${JSON.stringify(control, null, 2)}\n`, { mode: 0o600 });
+  await rename(`${path}.tmp`, path);
+}
+
 async function readAllResolutions(mirrorUrl: string, topicId: string): Promise<ResolutionType[]> {
   const resolutions: ResolutionType[] = [];
   let afterSequence: number | undefined;
@@ -200,6 +226,7 @@ async function main(): Promise<void> {
   const root = resolve(import.meta.dirname, "../../..");
   const fleetPath = join(root, "data", "fleet.json");
   const traderPath = join(root, "data", "trader.json");
+  const controlPath = join(root, "data", "trader-control.json");
   const hederaEnv = readHederaEnv();
   const ensEnv = readEnsEnv();
   const setupClient = createHederaClient(hederaEnv);
@@ -275,11 +302,8 @@ async function main(): Promise<void> {
       changes.sort((a, b) => a - b);
       return changes[Math.floor(changes.length / 2)] ?? 0;
     };
-    const baseProposer = createTradeProposer({
-      geminiApiKey: process.env["GEMINI_API_KEY"],
-      // Keep autonomous trade sizing within the approval threshold so live swaps do not stall.
-      maxPositionHbar: GUARDRAILS.approvalThresholdHbar,
-    });
+    // Sized up to MAX_POSITION_HBAR: a trade above the approval threshold waits for the panel.
+    const baseProposer = createTradeProposer({ geminiApiKey: process.env["GEMINI_API_KEY"] });
     const proposer = noSwap
       ? async (combined: CombinedSignalSummary, signals: readonly WeightedSignal[]): Promise<TradeProposalType> => {
           const proposal = await baseProposer(combined, signals);
@@ -294,7 +318,56 @@ async function main(): Promise<void> {
         }
       : baseProposer;
 
+    let wasStopped = false;
     const runCycle = async (): Promise<void> => {
+      const control: TraderControlType = TraderControl.parse(await readRawControl(controlPath));
+      const review = reviewPending(control, new Date());
+      const stoppedBefore = wasStopped;
+      wasStopped = control.emergencyStop;
+      const publishDecision = (decision: TraderDecision) =>
+        publishJson(tradingClient, decisionsTopicId, decision);
+      // Every dropped proposal leaves a NO_TRADE on HCS, so the panel can see why it vanished.
+      const expiries = [
+        ...review.expiredApprovals.map((p) => ({ proposal: p, code: "APPROVAL_EXPIRED" })),
+        ...review.expiredPending.map((p) => ({ proposal: p, code: "PENDING_EXPIRED" })),
+      ];
+      for (const { proposal: expired, code } of expiries) {
+        await publishDecision({
+          id: `expired_${expired.proposalId}`,
+          ts: new Date().toISOString(),
+          action: "NO_TRADE",
+          seller: null,
+          rationaleHash: null,
+          reason: `${code} ${expired.proposalId}`,
+          signalsUsed: expired.signalsUsed,
+          claimCheck: null,
+          txId: null,
+        });
+      }
+      let pending = review.live;
+      // Dropped at once, so a failing cycle cannot announce the same expiry twice.
+      if (pending.length !== control.pending.length) await savePending(controlPath, pending);
+      const execution = {
+        mirrorUrl: hederaEnv.mirrorUrl,
+        guardrails: GUARDRAILS,
+        guardrailState: setEmergencyStop(guardrailState, control.emergencyStop),
+        slippageBps: GUARDRAILS.maxSlippageBps,
+        hederaClient: tradingClient,
+        operatorId: trader.accountId,
+        decisionsTopicId,
+        publishDecision,
+      };
+      const approved = review.approved;
+      if (approved !== null && !control.emergencyStop && !noSwap) {
+        // One trade per cycle: an approved proposal takes the place of a new one.
+        pending = pending.filter((p) => p.proposalId !== approved.proposalId);
+        await savePending(controlPath, pending);
+        const result = await runApprovedTrade(execution, approved);
+        console.log(
+          `approved ${approved.proposalId}: ${result.swap?.txId ?? result.decisions.map((d) => d.reason).join(",")}`,
+        );
+        return;
+      }
       const resolutionsTopicId = fleet.resolutionsTopicId || undefined;
       const knownAgents = (Array.isArray(fleet.agents) ? fleet.agents : [])
         .map((agent) => (agent as { record?: { name?: unknown } }).record?.name)
@@ -305,18 +378,16 @@ async function main(): Promise<void> {
       );
       const purchases: PurchaseSummary[] = [];
       const result = await runTraderCycle({
+        ...execution,
+        wasStopped: stoppedBefore,
         ensPublicClient,
         parentName: ensEnv.parentName,
-        mirrorUrl: hederaEnv.mirrorUrl,
         resolutionsTopicId,
         sellerBetas,
         exploration,
         expectedMoveFor,
         // Uniswap V3-style fee tier in millionths: 3000 = 0.30%.
         feeFraction: SAUCERSWAP_TESTNET.poolFee / 1_000_000,
-        guardrails: GUARDRAILS,
-        guardrailState,
-        slippageBps: GUARDRAILS.maxSlippageBps,
         buySignal: async (label, options) => {
           const endpoint = options.endpoint;
           const bought = await createDarwin({
@@ -328,12 +399,9 @@ async function main(): Promise<void> {
           return bought;
         },
         proposeTrade: proposer,
-        hederaClient: tradingClient,
-        operatorId: trader.accountId,
-        decisionsTopicId,
-        publishDecision: (decision) => publishJson(tradingClient, decisionsTopicId, decision),
       });
       exploration = result.exploration;
+      if (result.pendingApproval) await savePending(controlPath, [...pending, result.pendingApproval]);
       printCycleSummary(result, purchases, noSwap);
     };
 
