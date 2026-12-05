@@ -5,6 +5,8 @@
 //   evolved - the engine's single-gene mutation of the parent
 //   static  - the parent's genome unchanged, so no genome ever differs from a founder's
 //   random  - a uniformly random genome within the mutation bounds, ignoring the parent
+// Buyers: simulated external buyers, plus the live trader as an INTERNAL buyer whose
+// payments keep agents funded but never enter fitness.
 // Pure: no I/O, no clock. run.ts loads the snapshot and writes the results.
 
 import type { PricePoint } from "@darwin/hedera";
@@ -41,6 +43,13 @@ export const LAB = {
   /** Demand model: the live trader's optimistic Beta(2, 1) prior for an unproven seller. */
   priorWins: 2,
   priorLosses: 1,
+  /** Fresh check per sale (apps/api fresh-check.ts): hbar402 HBAR/USD, 0.01 HBAR, skipped in SURVIVAL. */
+  freshCheckHbar: 0.01,
+  /** Fleet spend shield (apps/fleet shield.ts): 2 HBAR per agent per UTC day; past it the check is blocked and costs nothing. */
+  freshCheckDailyLimitHbar: 2,
+  /** Live trader (apps/trader run.ts): exploration budget 0.5 HBAR/day, paced over the day, a cycle every 15 min. */
+  traderDailyHbar: 0.5,
+  traderCyclesPerHour: 4,
   /** Points kept per output series: one per week of hourly data. */
   sampleEveryHours: 168,
 } as const;
@@ -49,12 +58,14 @@ export const ASSUMPTIONS: readonly string[] = [
   "One step of the snapshot is one hour. Every alive agent emits one signal per hour with the live ruleSignal (3-hour momentum, confidence 0.55); no LLM is called.",
   "A signal resolves horizonMinutes later against the recorded price with the resolver's rule: isCorrect (HOLD band 0.02 %) and brierScore from @darwin/shared. Signals whose horizon runs past the end of the series are never resolved.",
   "Cost per hour = MODEL_COST_HBAR[tier] x (60 / dataFrequencyMinutes), the live per-tick model fee; tier and frequency come from planForMode, so SURVIVAL runs on free rules at half the frequency. A paid tier buys the same rule signal here, because the LLM is not simulated. Data costs nothing, as in the live fleet (dataSource is not charged anywhere).",
-  `Demand: each hour ${LAB.buyersPerHour} external buyers each buy the agent's current signal with probability max(0, 2a - 1) x max(0, 1 - price / ${LAB.maxPriceHbar}), where a = (wins + ${LAB.priorWins}) / (resolved + ${LAB.priorWins + LAB.priorLosses}) over the agent's resolved signals. All buyers are EXTERNAL, so their payments count in fitness.`,
-  "Price: a fixed-policy agent never reprices; any other agent reprices after an hour with sales exactly like the live API (repriceOnLoss on fixedCostPerSale of past 2-hour periods, survivalPrice in SURVIVAL). priceStep and confidenceThreshold are unused live, so they do nothing here either; demand and balance policies behave the same.",
-  "Mode each hour from selectMode(runwayCalls(balance, average paid call), revenue - costs, genome). SURPLUS sweeps are not simulated (the live fleet does not sweep either).",
+  `Demand: each hour ${LAB.buyersPerHour} external buyers each buy the agent's current signal with probability max(0, 2a - 1) x max(0, 1 - price / ${LAB.maxPriceHbar}), where a = (wins + ${LAB.priorWins}) / (resolved + ${LAB.priorWins + LAB.priorLosses}) over the agent's resolved signals. These buyers are EXTERNAL, so their payments count in fitness.`,
+  `Internal buyer: the live trader. ${LAB.traderCyclesPerHour} cycles an hour; each cycle buys one signal from every alive signal-role agent, longest-unbought first, while canExplore allows it (spend so far within ${LAB.traderDailyHbar} HBAR x the elapsed share of the UTC day, at least 1/24). Control-role agents publish an inflated ENS claim, fail the trader's check and are never bought. These payments are INTERNAL: they fund the agent and count in its netProfit (mode selection), but not in fitness and not in the fleet's net ledger.`,
+  `Fresh check: every sale (external or internal) by an agent not in SURVIVAL pays hbar402 ${LAB.freshCheckHbar} HBAR, as live, unless the agent's balance is below that or the shield's ${LAB.freshCheckDailyLimitHbar} HBAR per UTC day is used up (then the check is blocked and costs nothing). It counts in costs (T_cost) and is the sale's marginalCost for repricing; like the live API it is left out of the periods' production cost.`,
+  "Price: a fixed-policy agent never reprices; any other agent reprices after each batch of sales like the live API (repriceOnLoss with the fresh check as marginalCost on fixedCostPerSale of past 2-hour periods, survivalPrice in SURVIVAL). The external buyers of one hour pay one price and are repriced once. priceStep and confidenceThreshold are unused live, so they do nothing here either; demand and balance policies behave the same.",
+  "Mode each hour from selectMode(runwayCalls(balance, average paid call), external + internal revenue - costs, genome). SURPLUS sweeps are not simulated (the live fleet does not sweep either).",
   `Every ${LAB.periodHours} hours planEvolutionGeneration runs on all alive agents with the live inputs: summarize-style revenue and costs, mean Brier (or ${LAB.neutralBrier}), period counter and lowest-fitness streak. Fleet cap ${FLEET_CAP}, minimum balance ${DEFAULT_MIN_BALANCE_HBAR} HBAR, accounts always available up to the cap. A newborn starts with ${LAB.initialHbar} HBAR and its parent's price.`,
   "Founders, as live: news and flow (FLOW_GENOME, 0.01 HBAR) and control (CONTROL_GENOME, fixed 0.005 HBAR). In the lab news and flow produce the same signal.",
-  "Net ledger = sum over every agent that ever lived of sales revenue - model costs (account funding and sweeps move money, they are not ledger income). Survival rate = share of agents that ever lived and were not retired for a balance below the minimum. The engine also retires the lowest-fitness agent after two lowest periods whenever the fleet is above two; that culling is counted separately (retiredForFitness), not as a death, because it removes someone every few generations whatever the economics.",
+  "Net ledger = sum over every agent that ever lived of EXTERNAL revenue - costs (model fees and fresh checks). Internal purchases move our own money from the trader to an agent and net to zero for the fleet; account funding and sweeps are not ledger income either. Survival rate = share of agents that ever lived and were not retired for a balance below the minimum. The engine also retires the lowest-fitness agent after two lowest periods whenever the fleet is above two; that culling is counted separately (retiredForFitness), not as a death, because it removes someone every few generations whatever the economics.",
   "Seeds drive the buyers' draws and the engine's mutation choices; the price series is the same for every seed. Bands are 95 % t-intervals of the mean over seeds.",
 ];
 
@@ -102,8 +113,12 @@ interface Pending {
 interface LabAgent {
   record: AgentRecord;
   balance: number;
-  revenue: number;
+  externalRevenue: number;
+  internalRevenue: number;
   costs: number;
+  freshChecks: number;
+  freshDay: string;
+  freshSpent: number;
   paidCalls: number;
   sales: number;
   wins: number;
@@ -134,8 +149,10 @@ export interface FleetRun {
   series: SamplePoint[];
   summary: {
     netLedger: number;
-    revenue: number;
+    externalRevenue: number;
+    internalRevenue: number;
     costs: number;
+    freshChecks: number;
     survivalRate: number;
     alive: number;
     ever: number;
@@ -154,7 +171,8 @@ export interface FleetRun {
     bornAt: string;
     retiredAt: string | null;
     retiredFor: "balance" | "fitness" | null;
-    revenue: number;
+    externalRevenue: number;
+    internalRevenue: number;
     costs: number;
   }[];
 }
@@ -185,8 +203,12 @@ function newAgent(input: {
       price: input.price,
     }),
     balance: LAB.initialHbar,
-    revenue: 0,
+    externalRevenue: 0,
+    internalRevenue: 0,
     costs: 0,
+    freshChecks: 0,
+    freshDay: "",
+    freshSpent: 0,
     paidCalls: 0,
     sales: 0,
     wins: 0,
@@ -210,8 +232,49 @@ function binomial(n: number, p: number, rand: () => number): number {
   return k;
 }
 
-// One hour of one agent: resolve due signals, pay for the model, emit a signal, sell it.
-function hour(agent: LabAgent, series: PricePoint[], t: number, buyerRand: () => number): void {
+// Settles `buyers` sales at the current list price: each pays a fresh check unless the
+// agent is in SURVIVAL, its balance cannot cover it or the shield's daily limit is used
+// up; then the price moves as the live API moves it after a sale.
+function sell(agent: LabAgent, buyers: number, counterparty: "EXTERNAL" | "INTERNAL", ts: string): void {
+  if (buyers <= 0) return;
+  const listPrice = agent.record.price;
+  agent.balance += buyers * listPrice;
+  if (counterparty === "EXTERNAL") agent.externalRevenue += buyers * listPrice;
+  else agent.internalRevenue += buyers * listPrice;
+  agent.sales += buyers;
+  agent.periodSales += buyers;
+
+  let marginalCost = 0;
+  if (agent.record.mode !== "SURVIVAL") {
+    const day = ts.slice(0, 10);
+    if (agent.freshDay !== day) {
+      agent.freshDay = day;
+      agent.freshSpent = 0;
+    }
+    for (let i = 0; i < buyers; i++) {
+      marginalCost = 0;
+      const fee = LAB.freshCheckHbar;
+      if (agent.balance < fee || agent.freshSpent + fee > LAB.freshCheckDailyLimitHbar + 1e-9) continue;
+      agent.balance -= fee;
+      agent.costs += fee;
+      agent.freshSpent += fee;
+      agent.freshChecks += 1;
+      marginalCost = fee;
+    }
+  }
+
+  if (agent.record.genome.pricePolicy === "fixed") return;
+  const fixedCost = fixedCostPerSale(agent.periods);
+  const next =
+    agent.record.mode === "SURVIVAL"
+      ? survivalPrice(marginalCost, fixedCost)
+      : repriceOnLoss({ currentPrice: listPrice, marginalCost, fixedCostPerSale: fixedCost, targetMargin: agent.record.genome.targetMargin }).price;
+  agent.record = { ...agent.record, price: next };
+}
+
+// One hour of one agent: resolve due signals, pay for the model, emit a signal, sell it
+// to the external buyers.
+function hour(agent: LabAgent, series: PricePoint[], t: number, buyerRand: () => number, prior: BuyerPrior): void {
   const price = series[t]!.saucePerHbar;
   agent.pending = agent.pending.filter((s) => {
     if (s.resolveAt > t) return true;
@@ -223,8 +286,10 @@ function hour(agent: LabAgent, series: PricePoint[], t: number, buyerRand: () =>
   });
 
   const { genome } = agent.record;
-  const netProfit = agent.revenue - agent.costs;
-  const averageCall = agent.paidCalls > 0 ? agent.costs / agent.paidCalls : 0;
+  const netProfit = agent.externalRevenue + agent.internalRevenue - agent.costs;
+  // Live averageCostPerCall: every cost event, model calls and fresh checks alike.
+  const costEvents = agent.paidCalls + agent.freshChecks;
+  const averageCall = costEvents > 0 ? agent.costs / costEvents : 0;
   const mode: Mode = selectMode({ runwayCalls: runwayCalls(agent.balance, averageCall), netProfit, genome });
   agent.record = { ...agent.record, mode };
   const plan = planForMode(mode, genome, netProfit);
@@ -245,25 +310,82 @@ function hour(agent: LabAgent, series: PricePoint[], t: number, buyerRand: () =>
     resolveAt: t + signal.horizonMinutes / 60,
   });
 
-  const accuracy = (agent.wins + LAB.priorWins) / (agent.resolved + LAB.priorWins + LAB.priorLosses);
-  const listPrice = agent.record.price;
-  const p = Math.max(0, 2 * accuracy - 1) * Math.max(0, 1 - listPrice / LAB.maxPriceHbar);
-  const buyers = binomial(LAB.buyersPerHour, p, buyerRand);
-  if (buyers === 0) return;
-  agent.balance += buyers * listPrice;
-  agent.revenue += buyers * listPrice;
-  agent.sales += buyers;
-  agent.periodSales += buyers;
-  if (genome.pricePolicy === "fixed") return;
-  const fixedCost = fixedCostPerSale(agent.periods);
-  const next =
-    mode === "SURVIVAL"
-      ? survivalPrice(0, fixedCost)
-      : repriceOnLoss({ currentPrice: listPrice, marginalCost: 0, fixedCostPerSale: fixedCost, targetMargin: genome.targetMargin }).price;
-  agent.record = { ...agent.record, price: next };
+  const accuracy = (agent.wins + prior.wins) / (agent.resolved + prior.wins + prior.losses);
+  const p = Math.max(0, 2 * accuracy - 1) * Math.max(0, 1 - agent.record.price / LAB.maxPriceHbar);
+  sell(agent, binomial(LAB.buyersPerHour, p, buyerRand), "EXTERNAL", series[t]!.ts);
 }
 
-export function runFleet(kind: FleetKind, seed: number, series: PricePoint[]): FleetRun {
+// The live trader's exploration budget (apps/trader policy.ts canExplore / recordExploration).
+interface Trader {
+  day: string;
+  spent: number;
+  lastBought: Map<string, number>;
+}
+
+function traderCycles(trader: Trader, agents: readonly LabAgent[], hourStartMs: number): void {
+  for (let k = 0; k < LAB.traderCyclesPerHour; k++) {
+    const nowMs = hourStartMs + (k * 3_600_000) / LAB.traderCyclesPerHour;
+    const ts = new Date(nowMs).toISOString();
+    const day = ts.slice(0, 10);
+    if (trader.day !== day) {
+      trader.day = day;
+      trader.spent = 0;
+    }
+    const elapsed = (nowMs - Date.parse(`${day}T00:00:00Z`)) / 86_400_000;
+    const verified = agents
+      .filter((a) => a.retiredAt === null && a.record.role === "signal")
+      .sort((a, b) => (trader.lastBought.get(a.record.name) ?? 0) - (trader.lastBought.get(b.record.name) ?? 0));
+    for (const agent of verified) {
+      const price = agent.record.price;
+      if (trader.spent + price > LAB.traderDailyHbar * Math.max(elapsed, 1 / 24)) continue;
+      trader.spent += price;
+      trader.lastBought.set(agent.record.name, nowMs);
+      sell(agent, 1, "INTERNAL", ts);
+    }
+  }
+}
+
+// What planEvolutionGeneration sees of a lab agent: the live summarize() shape, with
+// the trader's purchases as INTERNAL revenue (so computeFitness leaves them out).
+export function evolutionCandidate(a: {
+  record: AgentRecord;
+  balance: number;
+  externalRevenue: number;
+  internalRevenue: number;
+  costs: number;
+  sales: number;
+  resolved: number;
+  brierSum: number;
+  periodsActive: number;
+  lowestStreak: number;
+}): EvolutionCandidate {
+  return {
+    record: a.record,
+    balanceHbar: a.balance,
+    summary: {
+      revenue: { EXTERNAL: a.externalRevenue, RECIPROCAL: 0, INTERNAL: a.internalRevenue },
+      costs: a.costs,
+      reciprocalCosts: 0,
+      netProfit: a.externalRevenue + a.internalRevenue - a.costs,
+      externalRevenue: a.externalRevenue,
+      reciprocalNet: 0,
+      sales: a.sales,
+    },
+    brier: a.resolved > 0 ? a.brierSum / a.resolved : LAB.neutralBrier,
+    periodsActive: a.periodsActive + 1,
+    resolvedSignals: a.resolved,
+    consecutiveLowestPeriods: a.lowestStreak,
+  };
+}
+
+/** The external buyers' Beta prior for an unproven seller; the default is the live trader's. */
+export interface BuyerPrior {
+  wins: number;
+  losses: number;
+}
+export const LIVE_PRIOR: BuyerPrior = { wins: LAB.priorWins, losses: LAB.priorLosses };
+
+export function runFleet(kind: FleetKind, seed: number, series: PricePoint[], prior: BuyerPrior = LIVE_PRIOR): FleetRun {
   const buyerRand = seededRandom(seed);
   const engineRand = seededRandom(seed ^ 0x9e3779b9);
   const genomeRand = seededRandom(seed ^ 0x85ebca6b);
@@ -273,6 +395,7 @@ export function runFleet(kind: FleetKind, seed: number, series: PricePoint[]): F
     newAgent({ name: "flow", role: "signal", genome: FLOW_GENOME, price: 0.01, generation: 0, parent: null, account: accounts++, bornAt: 0 }),
     newAgent({ name: "control", role: "control", genome: CONTROL_GENOME, price: CONTROL_FIXED_PRICE, generation: 0, parent: null, account: accounts++, bornAt: 0 }),
   ];
+  const trader: Trader = { day: "", spent: 0, lastBought: new Map() };
   const samples: SamplePoint[] = [];
   let births = 0;
   let generations = 0;
@@ -281,7 +404,7 @@ export function runFleet(kind: FleetKind, seed: number, series: PricePoint[]): F
     const bankrupt = agents.filter((a) => a.retiredFor === "balance").length;
     samples.push({
       ts: series[t]!.ts,
-      netLedger: round(agents.reduce((sum, a) => sum + a.revenue - a.costs, 0), 6),
+      netLedger: round(agents.reduce((sum, a) => sum + a.externalRevenue - a.costs, 0), 6),
       alive: agents.filter((a) => a.retiredAt === null).length,
       ever: agents.length,
       survivalRate: round(1 - bankrupt / agents.length, 4),
@@ -289,7 +412,8 @@ export function runFleet(kind: FleetKind, seed: number, series: PricePoint[]): F
   };
 
   for (let t = 0; t < series.length; t++) {
-    for (const agent of agents) if (agent.retiredAt === null) hour(agent, series, t, buyerRand);
+    for (const agent of agents) if (agent.retiredAt === null) hour(agent, series, t, buyerRand, prior);
+    traderCycles(trader, agents, Date.parse(series[t]!.ts));
 
     if ((t + 1) % LAB.periodHours === 0) {
       generations += 1;
@@ -299,23 +423,7 @@ export function runFleet(kind: FleetKind, seed: number, series: PricePoint[]): F
         a.periodCost = 0;
         a.periodSales = 0;
       }
-      const candidates: EvolutionCandidate[] = alive.map((a) => ({
-        record: a.record,
-        balanceHbar: a.balance,
-        summary: {
-          revenue: { EXTERNAL: a.revenue, RECIPROCAL: 0, INTERNAL: 0 },
-          costs: a.costs,
-          reciprocalCosts: 0,
-          netProfit: a.revenue - a.costs,
-          externalRevenue: a.revenue,
-          reciprocalNet: 0,
-          sales: a.sales,
-        },
-        brier: a.resolved > 0 ? a.brierSum / a.resolved : LAB.neutralBrier,
-        periodsActive: a.periodsActive + 1,
-        resolvedSignals: a.resolved,
-        consecutiveLowestPeriods: a.lowestStreak,
-      }));
+      const candidates: EvolutionCandidate[] = alive.map(evolutionCandidate);
       const plan = planEvolutionGeneration({
         candidates,
         existingNames: agents.map((a) => a.record.name),
@@ -367,8 +475,10 @@ export function runFleet(kind: FleetKind, seed: number, series: PricePoint[]): F
     series: samples,
     summary: {
       netLedger: last.netLedger,
-      revenue: round(agents.reduce((sum, a) => sum + a.revenue, 0), 6),
+      externalRevenue: round(agents.reduce((sum, a) => sum + a.externalRevenue, 0), 6),
+      internalRevenue: round(agents.reduce((sum, a) => sum + a.internalRevenue, 0), 6),
       costs: round(agents.reduce((sum, a) => sum + a.costs, 0), 6),
+      freshChecks: agents.reduce((sum, a) => sum + a.freshChecks, 0),
       survivalRate: last.survivalRate,
       alive: last.alive,
       ever: last.ever,
@@ -387,7 +497,8 @@ export function runFleet(kind: FleetKind, seed: number, series: PricePoint[]): F
       bornAt: isoAt(a.bornAt)!,
       retiredAt: isoAt(a.retiredAt),
       retiredFor: a.retiredFor,
-      revenue: round(a.revenue, 6),
+      externalRevenue: round(a.externalRevenue, 6),
+      internalRevenue: round(a.internalRevenue, 6),
       costs: round(a.costs, 6),
     })),
   };
@@ -408,7 +519,14 @@ export function meanCi(values: readonly number[]): { mean: number; low: number; 
 export interface FleetAggregate {
   kind: FleetKind;
   series: { ts: string; netLedger: ReturnType<typeof meanCi>; survivalRate: ReturnType<typeof meanCi> }[];
-  summary: { netLedger: ReturnType<typeof meanCi>; survivalRate: ReturnType<typeof meanCi>; births: number; accuracy: number };
+  summary: {
+    netLedger: ReturnType<typeof meanCi>;
+    survivalRate: ReturnType<typeof meanCi>;
+    internalRevenue: ReturnType<typeof meanCi>;
+    alive: ReturnType<typeof meanCi>;
+    births: number;
+    accuracy: number;
+  };
 }
 
 export function aggregate(runs: readonly FleetRun[]): FleetAggregate {
@@ -423,6 +541,8 @@ export function aggregate(runs: readonly FleetRun[]): FleetAggregate {
     summary: {
       netLedger: meanCi(runs.map((r) => r.summary.netLedger)),
       survivalRate: meanCi(runs.map((r) => r.summary.survivalRate)),
+      internalRevenue: meanCi(runs.map((r) => r.summary.internalRevenue)),
+      alive: meanCi(runs.map((r) => r.summary.alive)),
       births: round(runs.reduce((s, r) => s + r.summary.births, 0) / runs.length, 2),
       accuracy: round(runs.reduce((s, r) => s + r.summary.accuracy, 0) / runs.length, 4),
     },
