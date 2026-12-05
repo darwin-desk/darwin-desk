@@ -30,7 +30,8 @@ const facilitatorUrls = [
 
 const root = resolve(import.meta.dirname, "../../..");
 const hedera = createHederaClient(env);
-const runEvolution = fleet.lineageTopicId
+let nextGenerationAt: Date | null = null;
+const evolution = fleet.lineageTopicId
   ? createEvolutionRunner({
       fleet,
       fleetFilePath: path,
@@ -39,6 +40,7 @@ const runEvolution = fleet.lineageTopicId
       mirrorUrl: env.mirrorUrl,
       publicApiUrl: process.env.DARWIN_PUBLIC_API_URL,
       ensParentName: process.env.ENS_PARENT_NAME,
+      nextScheduledRunAt: () => nextGenerationAt,
     })
   : undefined;
 
@@ -52,7 +54,8 @@ const app = createApp({
   adminToken: process.env.DARWIN_ADMIN_TOKEN,
   fleetFilePath: path,
   traderControlPath: resolve(root, "data", "trader-control.json"),
-  runEvolution,
+  runEvolution: evolution?.run,
+  previewEvolution: evolution?.preview,
 });
 
 // SPEC.md §5 reconciliation: this process writes every sale to the ledgers, so it also
@@ -94,9 +97,14 @@ void reconcileFleet();
 // SPEC.md §4.3: one generation check every two hours (retire / birth / lineage), timed
 // from the last recorded run so a restart does not postpone it; POST
 // /v1/evolution/run still triggers one on demand.
-if (runEvolution) {
+if (evolution) {
+  const schedule = (delayMs: number): void => {
+    nextGenerationAt = new Date(Date.now() + delayMs);
+    setTimeout(generation, delayMs);
+  };
   const generation = (): void => {
-    runEvolution()
+    evolution
+      .run()
       .then((result) =>
         console.log(
           `[evolution] lowest ${result.lowestEligibleAgent ?? "none"}, ` +
@@ -104,9 +112,9 @@ if (runEvolution) {
         ),
       )
       .catch((error) => console.error("[evolution]", error instanceof Error ? error.message : error))
-      .finally(() => setTimeout(generation, EVOLUTION_INTERVAL_MS));
+      .finally(() => schedule(EVOLUTION_INTERVAL_MS));
   };
-  setTimeout(generation, await nextEvolutionDelayMs(path, EVOLUTION_INTERVAL_MS));
+  schedule(await nextEvolutionDelayMs(path, EVOLUTION_INTERVAL_MS));
 }
 
 const port = Number(process.env.PORT ?? 4021);

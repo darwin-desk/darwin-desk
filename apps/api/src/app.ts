@@ -36,6 +36,8 @@ export interface AppDeps {
   latestSignal: (agent: string) => Promise<Signal | null>;
   /** Manual evolution trigger (SPEC.md §8, T17): POST /v1/evolution/run. */
   runEvolution?: () => Promise<unknown>;
+  /** Free read: what the next generation would do, computed without writing anything. */
+  previewEvolution?: () => Promise<unknown>;
   /** Bearer token guarding the trigger and the trader controls; the server passes DARWIN_ADMIN_TOKEN. */
   adminToken?: string;
   /** data/trader-control.json, shared with the trader; unset disables /v1/trader/control routes. */
@@ -198,6 +200,18 @@ export function createApp(deps: AppDeps): express.Express {
       res.status(200).json(result);
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : "evolution failed" });
+    }
+  });
+
+  app.get("/v1/evolution/preview", async (_req, res) => {
+    if (!deps.previewEvolution) {
+      res.status(503).json({ error: "evolution not configured" });
+      return;
+    }
+    try {
+      res.json(await deps.previewEvolution());
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : "evolution preview failed" });
     }
   });
 

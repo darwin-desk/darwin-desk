@@ -6,7 +6,7 @@ import { test } from "node:test";
 import type { Client } from "@hiero-ledger/sdk";
 import type { Genome, LineageEvent } from "@darwin/shared";
 import { createApp } from "./app.ts";
-import { createEvolutionRunner, nextEvolutionDelayMs } from "./evolution.ts";
+import { createEvolutionRunner, nextEvolutionDelayMs, type EvolutionPreview } from "./evolution.ts";
 import { loadFleet, saveFleet, type Fleet } from "./fleet.ts";
 
 const baseGenome: Genome = {
@@ -75,7 +75,7 @@ test("POST /v1/evolution/run executes retire + birth, persists fleet, and strips
   const retiredEns: string[] = [];
   const childEns: string[] = [];
 
-  const runEvolution = createEvolutionRunner({
+  const { run: runEvolution } = createEvolutionRunner({
     fleet,
     fleetFilePath: fleetFile,
     hedera: {} as unknown as Client,
@@ -178,7 +178,7 @@ test("createEvolutionRunner persists period streaks and retires lowest-fitness a
   });
   await saveFleet(fleetFile, fleet);
 
-  const runner = createEvolutionRunner({
+  const { run: runner } = createEvolutionRunner({
     fleet,
     fleetFilePath: fleetFile,
     hedera: {} as unknown as Client,
@@ -239,6 +239,131 @@ test("createEvolutionRunner persists period streaks and retires lowest-fitness a
     );
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("GET /v1/evolution/preview plans the generation without calling any write dependency", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "darwin-evo-preview-"));
+  const fleetFile = join(dir, "fleet.json");
+  const poolFile = join(dir, "account-pool.json");
+  const fleet = makeFleet();
+  await saveFleet(fleetFile, fleet);
+  await writeFile(poolFile, JSON.stringify([{ accountId: "0.0.6001", privateKey: "99".repeat(32), evmAddress: "0x99" }]));
+  const fleetBefore = await readFile(fleetFile, "utf8");
+  const poolBefore = await readFile(poolFile, "utf8");
+  const fleetObjectBefore = structuredClone(fleet);
+
+  const writes: string[] = [];
+  const forbidden = (name: string) => async (): Promise<never> => {
+    writes.push(name);
+    throw new Error(`${name} must not run in a preview`);
+  };
+  const { preview } = createEvolutionRunner({
+    fleet,
+    fleetFilePath: fleetFile,
+    hedera: new Proxy({}, { get: () => forbidden("hedera")() }) as unknown as Client,
+    operatorId: "0.0.9000",
+    ensParentName: "darwin-test.eth",
+    now: () => new Date("2026-12-04T20:00:00Z"),
+    nextScheduledRunAt: () => new Date("2026-12-04T22:00:00Z"),
+    getBalanceHbar: async (accountId) => (accountId === "0.0.5002" ? 0.01 : 12),
+    readLedger: async () => [],
+    readResolutions: async () => [],
+    allocateAccount: forbidden("allocateAccount"),
+    sweepFunds: forbidden("sweepFunds"),
+    markEnsRetired: forbidden("markEnsRetired"),
+    createChildLedgerTopic: forbidden("createChildLedgerTopic"),
+    publishEnsChild: forbidden("publishEnsChild"),
+    publishLineage: forbidden("publishLineage"),
+    persistFleet: forbidden("persistFleet"),
+  });
+
+  const app = createApp({
+    fleet,
+    hedera: {} as unknown as Client,
+    operatorId: "0.0.9000",
+    facilitatorUrls: ["https://facilitator.example.test"],
+    mirrorUrl: "https://mirror-evo.test",
+    latestSignal: async () => null,
+    previewEvolution: preview,
+  });
+  const server = app.listen(0);
+  await new Promise<void>((done) => server.once("listening", done));
+  try {
+    const port = (server.address() as { port: number }).port;
+    // Open read: no admin token configured or sent.
+    const res = await fetch(`http://127.0.0.1:${port}/v1/evolution/preview`);
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as EvolutionPreview;
+    assert.deepEqual(
+      body.retirements.map((r) => r.agent),
+      ["control"],
+    );
+    assert.equal(body.birth?.child, "news-g1.darwin-test.eth");
+    assert.equal(body.birth?.parent, "news.darwin-test.eth");
+    assert.equal(body.rejectedBirth, null);
+    assert.equal(body.nextRunAt, "2026-12-04T22:00:00.000Z");
+    assert.ok(typeof body.fitnessByAgent["news"] === "number");
+
+    assert.deepEqual(writes, []);
+    assert.equal(await readFile(fleetFile, "utf8"), fleetBefore);
+    assert.equal(await readFile(poolFile, "utf8"), poolBefore);
+    await assert.rejects(readFile(join(dir, "evolution-state.json")), { code: "ENOENT" });
+    assert.deepEqual(fleet, fleetObjectBefore);
+  } finally {
+    server.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("preview matches the plan the run executes on the same inputs", async () => {
+  for (const poolCount of [1, 0]) {
+    const dir = await mkdtemp(join(tmpdir(), "darwin-evo-preview-run-"));
+    const fleetFile = join(dir, "fleet.json");
+    const fleet = makeFleet();
+    await saveFleet(fleetFile, fleet);
+    const runner = createEvolutionRunner({
+      fleet,
+      fleetFilePath: fleetFile,
+      hedera: {} as unknown as Client,
+      operatorId: "0.0.9000",
+      ensParentName: "darwin-test.eth",
+      now: () => new Date("2026-12-04T20:00:00Z"),
+      random: () => 0.3,
+      getBalanceHbar: async (accountId) => (accountId === "0.0.5002" ? 0.01 : 12),
+      readLedger: async () => [],
+      readResolutions: async () => [],
+      availablePoolCount: async () => poolCount,
+      allocateAccount: async () => ({ accountId: "0.0.6001", privateKey: "99".repeat(32), evmAddress: "0x99" }),
+      sweepFunds: async () => "0.0.5002@1.0",
+      markEnsRetired: async () => "0xretire",
+      createChildLedgerTopic: async () => "0.0.7001",
+      publishEnsChild: async () => "0xbirth",
+      publishLineage: async () => ({ sequenceNumber: 1, txId: "0.0.9000@1.0" }),
+    });
+    try {
+      const preview = await runner.preview();
+      const run = await runner.run();
+      assert.deepEqual(preview.fitnessByAgent, run.fitnessByAgent);
+      assert.equal(preview.lowestEligibleAgent, run.lowestEligibleAgent);
+      assert.deepEqual(
+        preview.retirements.map((r) => [r.agent, r.reason]),
+        run.retirements.map((r) => [r.agent, r.lineageEvent.reason]),
+      );
+      assert.deepEqual(
+        preview.birth,
+        run.birth && {
+          child: run.birth.record.ensName,
+          parent: run.birth.record.parent,
+          parentFitness: run.fitnessByAgent["news"],
+          generation: run.birth.record.generation,
+        },
+      );
+      assert.deepEqual(preview.rejectedBirth, run.rejectedBirth);
+      assert.equal(poolCount === 0, run.rejectedBirth !== null);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   }
 });
 
