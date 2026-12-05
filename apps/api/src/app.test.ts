@@ -1,5 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Client } from "@hiero-ledger/sdk";
 import { createApp } from "./app.ts";
 import type { Fleet } from "./fleet.ts";
@@ -177,4 +180,80 @@ test("GET /health answers ok with the alive agent count and the uptime", async (
     assert.ok(Number.isInteger(body.uptimeSeconds));
     assert.ok(body.uptimeSeconds >= 0);
   });
+});
+
+test("trader control: open read, bearer-guarded approve and emergency stop, trader's pending kept", async () => {
+  const path = join(await mkdtemp(join(tmpdir(), "darwin-control-")), "trader-control.json");
+  const pending = {
+    proposalId: "prop_1",
+    amountHbar: 0.8,
+    direction: "HBAR_TO_SAUCE",
+    edge: 0.4,
+    rationale: "two sellers say SELL",
+    signalsUsed: ["a".repeat(64)],
+    createdAt: "2026-12-04T11:50:00.000Z",
+  };
+  await writeFile(path, JSON.stringify({ pending: [pending] }));
+  const base = {
+    fleet,
+    hedera: {} as unknown as Client,
+    operatorId: "0.0.9000",
+    facilitatorUrls: ["https://facilitator.example.test"],
+    latestSignal: async () => null,
+    traderControlPath: path,
+    now: () => new Date("2026-12-04T12:00:00Z"),
+  };
+
+  // No admin token configured: reads work, changes are disabled.
+  const untokened = createApp(base).listen(0);
+  await new Promise<void>((done) => untokened.once("listening", done));
+  try {
+    const url = `http://127.0.0.1:${(untokened.address() as { port: number }).port}`;
+    const read = await fetch(`${url}/v1/trader/control`);
+    assert.equal(read.status, 200);
+    assert.deepEqual(await read.json(), { emergencyStop: false, approvals: [], pending: [pending] });
+    const stop = await fetch(`${url}/v1/trader/emergency-stop`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ active: true }),
+    });
+    assert.equal(stop.status, 503);
+  } finally {
+    untokened.close();
+  }
+
+  const server = createApp({ ...base, adminToken: "panel-secret" }).listen(0);
+  await new Promise<void>((done) => server.once("listening", done));
+  try {
+    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    const post = (route: string, body: unknown, token?: string) =>
+      fetch(`${url}${route}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify(body),
+      });
+
+    assert.equal((await post("/v1/trader/approve", { proposalId: "prop_1" })).status, 401);
+    assert.equal((await post("/v1/trader/emergency-stop", { active: true }, "wrong")).status, 401);
+    assert.equal((await post("/v1/trader/approve", { proposalId: "ghost" }, "panel-secret")).status, 404);
+    assert.equal((await post("/v1/trader/approve", {}, "panel-secret")).status, 400);
+    assert.equal((await post("/v1/trader/emergency-stop", { active: "yes" }, "panel-secret")).status, 400);
+
+    const approved = await post("/v1/trader/approve", { proposalId: "prop_1" }, "panel-secret");
+    assert.equal(approved.status, 200);
+    assert.deepEqual(await approved.json(), {
+      emergencyStop: false,
+      approvals: [{ proposalId: "prop_1", approvedAt: "2026-12-04T12:00:00.000Z" }],
+      pending: [pending],
+    });
+
+    const stopped = await post("/v1/trader/emergency-stop", { active: true }, "panel-secret");
+    assert.equal(stopped.status, 200);
+    const onDisk = JSON.parse(await readFile(path, "utf8")) as { emergencyStop: boolean; approvals: unknown[]; pending: unknown[] };
+    assert.equal(onDisk.emergencyStop, true);
+    assert.equal(onDisk.approvals.length, 1);
+    assert.deepEqual(onDisk.pending, [pending]);
+  } finally {
+    server.close();
+  }
 });

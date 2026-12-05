@@ -2,6 +2,8 @@
 // limit, minimum edge, slippage limit, human approval above threshold (panel),
 // and emergency stop. Pure and immutable so every branch is unit-testable.
 
+import { APPROVAL_TTL_MS, type PendingTrade, type TraderControl } from "@darwin/shared";
+
 export interface GuardrailConfig {
   maxPositionHbar: number;
   dailyLossLimitHbar: number;
@@ -131,4 +133,37 @@ export function evaluateGuardrails(input: GuardrailCheckInput): GuardrailVerdict
   }
 
   return { status: "ALLOW" };
+}
+
+export interface PendingReview {
+  /** The oldest pending proposal with a live panel approval, if any. */
+  approved: PendingTrade | null;
+  /** Approved, but not traded within APPROVAL_TTL_MS of the approval: dropped. */
+  expiredApprovals: PendingTrade[];
+  /** Never approved within APPROVAL_TTL_MS of the proposal: dropped. */
+  expiredPending: PendingTrade[];
+  /** Pending proposals still alive (approved included). */
+  live: PendingTrade[];
+}
+
+// Unapproved proposals also lapse after APPROVAL_TTL_MS, so the panel never
+// approves a trade the market has long moved past.
+export function reviewPending(control: TraderControl, now: Date): PendingReview {
+  const approvedAt = new Map(control.approvals.map((a) => [a.proposalId, Date.parse(a.approvedAt)]));
+  const review: PendingReview = { approved: null, expiredApprovals: [], expiredPending: [], live: [] };
+  for (const pending of control.pending) {
+    const approval = approvedAt.get(pending.proposalId);
+    if (approval !== undefined) {
+      if (now.getTime() - approval > APPROVAL_TTL_MS) {
+        review.expiredApprovals.push(pending);
+        continue;
+      }
+      review.approved ??= pending;
+    } else if (now.getTime() - Date.parse(pending.createdAt) > APPROVAL_TTL_MS) {
+      review.expiredPending.push(pending);
+      continue;
+    }
+    review.live.push(pending);
+  }
+  return review;
 }
