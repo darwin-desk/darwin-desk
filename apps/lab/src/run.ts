@@ -56,7 +56,9 @@ await writeFile(
   svgFile,
   renderChart(
     aggregates,
-    `${SEEDS.length} seeds, mainnet HBAR/SAUCE hourly ${snapshot.from.slice(0, 10)} to ${snapshot.to.slice(0, 10)}, no LLM; band = 95% CI of the mean`,
+    `${SEEDS.length} seeds, mainnet HBAR/SAUCE hourly ${snapshot.from.slice(0, 10)} to ${snapshot.to.slice(0, 10)}, no LLM; band = 95% CI of the mean` +
+      // Otherwise the coinciding lines read as a single fleet.
+      (aggregates.every((a) => a.summary.births === 0) ? "; no birth in any run, so the three lines coincide" : ""),
   ),
 );
 
