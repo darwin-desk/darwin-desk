@@ -35,9 +35,8 @@ import {
   LlmSignal,
   SignalCommitment,
   type AgentRecord as AgentRecordType,
-  type Genome,
 } from "@darwin/shared";
-import { buildControlPrompt, modelForTier } from "./control.ts";
+import { buildControlPrompt, MODEL_COST_HBAR, modelForTier } from "./control.ts";
 import { buildFlowPrompt, fetchPoolTransfers, summarizePoolFlow } from "./flow.ts";
 import { modeNetProfit } from "./mode.ts";
 import { fleetShieldPolicy } from "./shield.ts";
@@ -49,10 +48,6 @@ const HEADLINE_COUNT = 10;
 
 const geminiKey = process.env["GEMINI_API_KEY"];
 if (!geminiKey) throw new Error("Set GEMINI_API_KEY");
-
-// What one model call costs the agent, paid from its own account to the treasury
-// (the operator) before the call. The control agent's strong tier costs four times more.
-const MODEL_COST_HBAR: Record<Genome["modelTier"], number> = { rules: 0, cheap: 0.001, strong: 0.004 };
 
 const env = readHederaEnv();
 const SHIELD = fleetShieldPolicy(env.operatorId);

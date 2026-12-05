@@ -44,6 +44,10 @@ export const MODEL_BY_TIER: Record<Genome["modelTier"], string> = {
   strong: "gemini-3.8-flash",
 };
 
+// What one model call costs the agent, paid from its own account to the treasury
+// (the operator) before the call. The control agent's strong tier costs four times more.
+export const MODEL_COST_HBAR: Record<Genome["modelTier"], number> = { rules: 0, cheap: 0.001, strong: 0.004 };
+
 export function modelForTier(tier: Genome["modelTier"]): string {
   return MODEL_BY_TIER[tier];
 }
