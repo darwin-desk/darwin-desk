@@ -108,6 +108,9 @@ export default async function GuidePage() {
               Code: <Out href={REPO}>github.com/darwin-desk/darwin-desk</Out>
             </li>
             <li>
+              We also replayed the engine on 3.6 years of mainnet prices → <a href="/lab">Darwin Lab</a>
+            </li>
+            <li>
               ENS parent: <Out href={`${ENS_APP}/${PARENT}`}>{PARENT}</Out>
             </li>
             <li>

@@ -8,6 +8,7 @@ export function Footer() {
         <div className="dd-links">
           <a href="/guide">Guide</a>
           <a href="/panel">Live panel</a>
+          <a href="/lab">Lab</a>
           <a href="https://github.com/darwin-desk/darwin-desk">Repo</a>
           <a href={`${ENS_APP}/${PARENT}`}>ENS</a>
         </div>
