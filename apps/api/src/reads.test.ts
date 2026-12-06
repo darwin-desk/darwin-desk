@@ -253,6 +253,31 @@ test("GET /v1/trader/decisions returns decisions newest-first", async () => {
   });
 });
 
+test("GET /v1/trader/decisions?action= filters before the 100-row cut and rejects unknown actions", async () => {
+  // The only VERIFY_FAILED is older than the newest 100 decisions.
+  const decisions = [
+    decision("old_fail", "VERIFY_FAILED"),
+    ...Array.from({ length: 120 }, (_, i) => decision(`skip_${i}`, "SKIP_SIGNAL")),
+  ];
+  const fleet = fleetOf([agent("news", "0.0.5001", "0.0.2000")], { decisionsTopicId: "0.0.3000" });
+  await withReadApp({ fleet, mirror: { topics: { "0.0.3000": decisions } } }, async (port, http) => {
+    const all = (await (await http(`http://127.0.0.1:${port}/v1/trader/decisions`)).json()) as { decisions: { id: string }[] };
+    assert.equal(all.decisions.length, 100);
+    assert.equal(all.decisions.some((d) => d.id === "old_fail"), false);
+
+    const failed = await http(`http://127.0.0.1:${port}/v1/trader/decisions?action=VERIFY_FAILED`);
+    assert.equal(failed.status, 200);
+    const body = (await failed.json()) as { decisions: { id: string }[] };
+    assert.deepEqual(
+      body.decisions.map((d) => d.id),
+      ["old_fail"],
+    );
+
+    const unknown = await http(`http://127.0.0.1:${port}/v1/trader/decisions?action=SELL_EVERYTHING`);
+    assert.equal(unknown.status, 400);
+  });
+});
+
 test("GET /v1/stats sums revenue over all agents and degrades failed sources to null", async () => {
   const fleet = fleetOf(
     [agent("news", "0.0.5001", "0.0.2000"), agent("flow", "0.0.5002", "0.0.2001"), agent("ghost", "0.0.5003", "0.0.2002", "retired")],
