@@ -140,9 +140,10 @@ curl -s ${PUBLIC_API}/v1/fleet`}</pre>
           </ul>
           <pre className="dd-code">{`curl -s ${message(TOPICS.flowLedger, 223)} | jq -r .message | base64 -d`}</pre>
           <p>
-            External revenue in total is three payments from this one buyer; two were delivered. The third settled while
-            a deploy was restarting the API and is recorded as PAID_NOT_DELIVERED (
-            <Out href={message(TOPICS.flowLedger, 348)}>#348</Out>).
+            Our first external buyer, on 5 Dec, made three payments; two were delivered. The third settled while a deploy
+            was restarting the API and is recorded as PAID_NOT_DELIVERED (
+            <Out href={message(TOPICS.flowLedger, 348)}>#348</Out>). Live totals for all external buyers are on the{" "}
+            <a href="/panel">panel</a>.
           </p>
         </section>
 
