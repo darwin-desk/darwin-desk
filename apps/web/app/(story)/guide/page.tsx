@@ -43,8 +43,8 @@ export default async function GuidePage() {
     <>
       <Header />
       <main className="dd-guide">
-        <span className="dd-kick is-proof">FOR JUDGES · NO ACCOUNT NEEDED FOR STEPS 1–4</span>
-        <h1>Verify it yourself in 5 minutes.</h1>
+        <span className="dd-kick is-proof">For judges · no account needed for steps 1–4</span>
+        <h1>Verify it yourself in 5 minutes</h1>
         <p className="dd-lead">
           Every claim on this site points at a Hedera transaction, an HCS message or an ENS record. These six steps open
           them directly. Everything runs on Hedera testnet and ENS on Sepolia.

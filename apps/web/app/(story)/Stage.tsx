@@ -150,15 +150,15 @@ export function Stage({ events, retired }: { events: Record<number, StoryEvent[]
   const cards = step === 4 ? [HCS_CARD] : (events[step] ?? []);
   const evolved = scene.evolved === true;
   const seller = (slot: Slot, kind: AgentKind, role: string, tone: string, size: number, ens: string) =>
-    evolved && retired.includes(ens) ? { slot, kind: "ghost" as const, role: "RETIRED", tone: "muted", size: 74, ens } : { slot, kind, role, tone, size, ens };
+    evolved && retired.includes(ens) ? { slot, kind: "ghost" as const, role: "Retired", tone: "muted", size: 74, ens } : { slot, kind, role, tone, size, ens };
   const nodes: { slot: Slot; kind: AgentKind; role: string; tone: string; size: number; ens?: string; label?: string }[] = [
-    { slot: "visitor", kind: "visitor", role: "VISITOR", tone: "violet", size: 76, label: "external buyer" },
-    seller("scout", "scout", "SCOUT", "money", 88, "news"),
-    seller("tracker", "tracker", "TRACKER", "ochre", 80, "flow"),
-    { slot: "inspector", kind: "inspector", role: "INSPECTOR", tone: "proof", size: 92, label: "trader agent" },
-    seller("control", "control", "CONTROL", "refuse", 74, "control"),
+    { slot: "visitor", kind: "visitor", role: "Visitor", tone: "violet", size: 76, label: "external buyer" },
+    seller("scout", "scout", "Scout", "money", 88, "news"),
+    seller("tracker", "tracker", "Tracker", "ochre", 80, "flow"),
+    { slot: "inspector", kind: "inspector", role: "Inspector", tone: "proof", size: 92, label: "trader agent" },
+    seller("control", "control", "Control", "refuse", 74, "control"),
   ];
-  if (evolved) nodes.push({ slot: "newborn", kind: "newborn", role: "NEWBORN", tone: "money", size: 78, ens: "flow-g1" });
+  if (evolved) nodes.push({ slot: "newborn", kind: "newborn", role: "Newborn", tone: "money", size: 78, ens: "flow-g1" });
 
   const edge = (a: Slot, b: Slot, tone: "line" | "proof" | "refuse" | "money", dashed = false) => (
     <line

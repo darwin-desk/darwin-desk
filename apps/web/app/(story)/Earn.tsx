@@ -4,8 +4,8 @@ import { ENS_APP, HASHSCAN, PARENT, TOPICS } from "./data";
 export function Earn({ sale }: { sale: LedgerEvent | null }) {
   return (
     <section id="step-1">
-      <span className="dd-kick is-money">01 · PAYS ITS OWN WAY</span>
-      <h2>Every agent has rent to pay.</h2>
+      <span className="dd-kick is-money">01 · Pays its own way</span>
+      <h2>Every agent has rent to pay</h2>
       <p>
         flow.darwin-desk-s3-5bf212.eth has its own Hedera account and its own ENS name. It sells trading signals over x402
         and pays for its own data.
