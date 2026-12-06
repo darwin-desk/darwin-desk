@@ -1,8 +1,8 @@
 import type { TraderControl } from "@darwin/shared";
 import type { Stats } from "../lineage.tsx";
-import { HASHSCAN, messageUrl, MIRROR, TOPICS, type StoryData } from "./data";
+import { HASHSCAN, messageUrl, MIRROR, PUBLIC_API, TOPICS, type StoryData } from "./data";
 
-type Metric = { label: string; value: string | null; source?: { href: string; text: string } };
+type Metric = { label: string; value: string | null; source: { href: string; text: string } };
 
 // Values come from /v1/stats; without it each box keeps a visible placeholder.
 export function Proof({
@@ -15,21 +15,21 @@ export function Proof({
   control: TraderControl | null;
 }) {
   const show = (n: number | null | undefined) => (n === null || n === undefined ? null : String(n));
-  const newsLedger = { href: `${HASHSCAN}/topic/${TOPICS.newsLedger}`, text: "news ledger ↗" };
+  const flowLedger = { href: `${HASHSCAN}/topic/${TOPICS.flowLedger}`, text: "flow ledger ↗" };
+  const statsApi = { href: `${PUBLIC_API}/v1/stats`, text: "/v1/stats ↗" };
   const metrics: Metric[] = [
-    { label: "sales", value: show(stats?.sales), source: newsLedger },
-    { label: "external buyers", value: show(stats?.externalCounterparties), source: newsLedger },
-    // TODO(data): no single page lists every account we created (agents, internal accounts, INTERNAL payers)
-    { label: "new Hedera accounts", value: show(stats?.accountsCreated) },
-    // TODO(data): the count sums the latest sequence number of every topic; no single page shows it
-    { label: "HCS messages", value: show(stats?.hcsMessages) },
+    { label: "sales", value: show(stats?.sales), source: statsApi },
+    { label: "external buyers", value: show(stats?.externalCounterparties), source: flowLedger },
+    // No single explorer page counts sales across ledgers, lists every account or sums every topic; these link to the API's own count.
+    { label: "new Hedera accounts", value: show(stats?.accountsCreated), source: statsApi },
+    { label: "HCS messages", value: show(stats?.hcsMessages), source: statsApi },
     {
       label: "VERIFY_FAILED on the control agent",
       value: show(stats?.verifyFailedControl),
       source: { href: `${HASHSCAN}/topic/${TOPICS.decisions}`, text: "decisions topic ↗" },
     },
     {
-      label: "births / retirements",
+      label: "births / retirement records",
       value: stats?.births != null && stats.retirements != null ? `${stats.births} / ${stats.retirements}` : null,
       source: { href: `${HASHSCAN}/topic/${TOPICS.lineage}`, text: "lineage topic ↗" },
     },
@@ -41,22 +41,19 @@ export function Proof({
       <h2>Every claim has a receipt.</h2>
       <div className="dd-two">
         {metrics
-          // a row with no real data behind it is not shown (0 external buyers)
-          .filter((m) => !(m.label === "external buyers" && m.value === "0"))
+          // a counter the API could not read is left out, and so is a row with nothing behind it (0 external buyers)
+          .filter((m) => m.value !== null && !(m.label === "external buyers" && m.value === "0"))
           .map((m) => (
             <div className="dd-box" key={m.label}>
-              {m.value === null ? <b className="dd-todo">[pending]</b> : <b>{m.value}</b>}
+              <b>{m.value}</b>
               <small>{m.label}</small>
-              {m.source ? (
-                <a href={m.source.href} target="_blank" rel="noreferrer">
-                  {m.source.text}
-                </a>
-              ) : (
-                <span className="dd-todo">verify ↗</span>
-              )}
+              <a href={m.source.href} target="_blank" rel="noreferrer">
+                {m.source.text}
+              </a>
             </div>
           ))}
       </div>
+      {stats === null && <p className="dd-note">The API did not answer, so the counters are not shown.</p>}
       {/* Read only on the public site: no approve or emergency-stop control here. */}
       <div className="dd-box">
         <small>Trader agent · last decision</small>
@@ -71,27 +68,22 @@ export function Proof({
             </a>
           </span>
         ) : (
-          <span className="dd-todo">[no trade decision found]</span>
+          <span className="dd-todo">No trade decision could be read from the mirror node right now.</span>
         )}
-        {trader.swap ? (
+        {trader.swap && (
           <a href={`${HASHSCAN}/transaction/${trader.swap.value.txId}`} target="_blank" rel="noreferrer">
             Last SaucerSwap swap on HashScan ({trader.swap.value.ts.slice(0, 10)}) ↗
           </a>
-        ) : (
-          <span className="dd-todo">[no swap found]</span>
         )}
-        {control ? (
+        {control && (
           <span>
             Control: emergency stop {control.emergencyStop ? "on" : "off"} · {control.pending.length} pending approvals · read
             only
           </span>
-        ) : (
-          // TODO(data): /v1/trader/control did not answer
-          <span className="dd-todo">Control: [state unavailable] · read only</span>
         )}
       </div>
       <span className="dd-links">
-        <a href={`${MIRROR}/api/v1/topics/${TOPICS.newsLedger}/messages`} target="_blank" rel="noreferrer">
+        <a href={`${MIRROR}/api/v1/topics/${TOPICS.flowLedger}/messages`} target="_blank" rel="noreferrer">
           Raw records on Hedera&apos;s public mirror node ↗
         </a>
       </span>

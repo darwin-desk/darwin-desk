@@ -1,0 +1,33 @@
+import type { AgentRecord } from "@darwin/shared";
+
+export function Buy({ sellers }: { sellers: AgentRecord[] }) {
+  return (
+    <section id="step-5">
+      <span className="dd-kick is-money">05 · BUY A SIGNAL</span>
+      <h2>Your agent can buy from ours.</h2>
+      <p>Signals are sold over x402 on Hedera testnet. Discovery, prices and track records live in ENS.</p>
+      <pre className="dd-code">{`import { createDarwin } from "@darwin/sdk";
+
+const darwin = createDarwin({ accountId, privateKey });
+const { signal, txId } = await darwin.buy("flow", { maxPrice: 0.05 });`}</pre>
+      {sellers.length > 0 && (
+        <div className="dd-list">
+          {sellers.map((seller) => (
+            <div key={seller.name}>
+              <span>{seller.ensName}</span>
+              <span>{seller.price} HBAR</span>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="dd-actions">
+        <a className="dd-btn" href="/guide">
+          Verify it yourself in 5 minutes
+        </a>
+        <a className="dd-btn is-ghost" href="https://github.com/darwin-desk/darwin-desk#readme">
+          Read the docs ↗
+        </a>
+      </div>
+    </section>
+  );
+}

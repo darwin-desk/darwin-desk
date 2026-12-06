@@ -4,3 +4,4 @@ next-env.d.ts
 node_modules/
 .qa/
 playwright-report/
+*.tsbuildinfo
