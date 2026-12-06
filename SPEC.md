@@ -146,3 +146,17 @@ Mainnet trading, SaucerSwap limit orders, ERC-8004 / HCS-14 identity registries.
 - Plans and task specs in `specs/`.
 - Third-party templates and repos listed with licenses in `THIRD_PARTY.md`.
 - Testnet keys only; no secrets in git.
+
+## 12. Implementation notes
+
+Where the running system differs from the sections above (see README for the reasons and the records):
+
+- **§3, §9 market data:** only the mainnet mirror node (SaucerSwap V1 pool reserves) is used. The SaucerSwap REST API and Pyth are not; `@hashgraph/hedera-agent-kit` is not a dependency.
+- **§4.1, §5 fresh check:** paid once per signal and reused for 5 minutes, not per sale. It buys the HBAR/USD spot price from hbar402 over x402. A `demand`-priced seller also steps its price down when sales fall; a price drop writes no ledger event.
+- **§4.2 trader:** signals are bought from a daily exploration budget (0.5 HBAR). A swap is made only when the expected gain beats the 0.30 % pool fee; otherwise the decision is `NO_TRADE` with the numbers in `reason`.
+- **§4.3 evolution:** a minimum fleet of two was added after the first rule retired every founder; agents that run out of money still retire. Births count only external and reciprocal revenue.
+- **§6 ENS `metrics`:** the claim also carries `asOfSeq`, the ledger sequence number it was computed up to; the buyer recomputes up to that message and fails a claim that leaves out more than 10 minutes of ledger as `STALE_CLAIM`.
+- **§7 topics:** HCS topics have no submit key. Readers can filter by payer (`DARWIN_ALLOWED_PAYERS`, README Security review).
+- **§8 API, added:** `GET /health`, `GET /v1/evolution/preview`, `GET /v1/trader/control`, `POST /v1/trader/approve`, `POST /v1/trader/emergency-stop` (admin token), `GET /v1/lab`.
+- **§3 web:** the site's home page is a story read from the live ledgers, `/guide` lists steps to verify it, and the panel described above is at `/panel`.
+- **Not in the spec:** Darwin Lab, an offline replay of the evolution engine over recorded prices (`docs/lab.md`).

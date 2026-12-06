@@ -1,6 +1,18 @@
 # AI usage
 
-All code was written during the hackathon. AI tools helped us write and review it; every change was read, tested and committed by a team member. Specs and prompts given to coding agents are in [`specs/`](specs/): the task specs in `specs/tasks/` and the implementation specs handed to OpenCode in `specs/implementer/`.
+All code was written during the hackathon (first commit 4 Dec 2026). AI tools helped us write and review it. The team chose what to build, wrote the specs, decided what to cut and reviewed the work; the one exception is listed under "Unattended session" below. Specs and prompts given to coding agents are in [`specs/`](specs/): the task specs in `specs/tasks/` and the implementation specs handed to OpenCode in `specs/implementer/`.
+
+## What the team did
+
+Only what the git history, the issues and the docs in this repository show. Lines marked *to be filled in* are things we did that this repository does not record.
+
+- **Hazar Kasap**: wrote the product spec and the plan (`SPEC.md`, `specs/plan.md`) and opened all 24 spike and task issues (#1–#24) that split the work; owned T01–T05, T11–T14 and T19 (tooling, Hedera rail, seller API, runway, buyer, SDK, pricing, resolver, deploy); merged every pull request; 86 of the 127 commits on `main` at `1d9060d`. Runs the testnet accounts and the 24/7 deployment.
+- **Beyza Afşin**: S5 (price source and Gemini spike, issue #7 has her findings), T06 (news signal agent), T10 and T18 (web panel). Reviewed commit `80aad84` for security: 11 findings (2 P0, 3 P1, 6 P2; tracked in #26), a failing test for each, and the fixes in pull requests #36–#42 (see README, Security review). 27 commits.
+- **Naol**: S3 and S4 (ENSv2 and SaucerSwap spikes), T07–T09 (ENS records, claim verification, flow and control agents), T15–T17 (trader, reconciliation, evolution), first draft of the submission docs. 14 commits.
+- **Decisions the team made after watching the live fleet**, each recorded in a commit and in the README: the trader stops swapping when the pool fee exceeds the expected gain; the minimum fleet of two and the manual reinstatement of `news` and `flow`; births no longer count our own trader's purchases; the fresh check is paid per signal after an external buyer dropped `flow` for its price; claims pinned with `asOfSeq` after the check failed honest sellers.
+- Idea and mechanism design, and what was cut from the first scope: *to be filled in by Hazar.*
+- Contact with the external buyer: *to be filled in by Hazar.*
+- Character drawings and visual design (`apps/web/DESIGN_SYSTEM.md`): who drew and decided what, *to be filled in by Hazar.*
 
 ## Tools
 
@@ -41,3 +53,16 @@ At runtime the agents themselves call the Gemini API (`gemini-3.5-flash-lite`, `
 | `README.md`, `THIRD_PARTY.md`, `docs/video-script.md` (M5) | Antigravity (Gemini) | Documentation draft: live links, HashScan proof table (including live trader account and swap tx), demo/run instructions, third-party table, 3-minute video script draft | Naol |
 | `apps/api/src/evolution.ts`, `apps/api/src/server.ts`, `apps/api/src/evolution.test.ts` | Antigravity (Gemini) | Wired T17 `planEvolutionGeneration` + `executeEvolutionCycle` into `server.ts` (`POST /v1/evolution/run`), with live Mirror/HCS reads, ENS retire/birth hooks, persisted streak/fleet state, key-stripped response, and unit tests | Naol |
 | `apps/api/src/cache.ts` + `cache.test.ts` (HCS SQLite cache), `reads.ts` wiring | Claude Code; Antigravity (Gemini) | Incremental SQLite cache for HCS topic reads (node:sqlite, mirror fallback) and its tests; wired into the read routes | Hazar, Naol |
+| `apps/lab/*`, `docs/lab.md`, `GET /v1/lab` (Darwin Lab) | *to be filled in* | Offline replay of the evolution engine, its tests and the write-up | Hazar |
+| Security fixes SEC-01 to SEC-12 and their tests (pull requests #36–#42) | *to be filled in* | Fixes and tests for the review findings | Beyza, Hazar |
+| `apps/api/src/{fresh-check,pricing}.ts`, `scripts/{shield-demo,backfill-*}.ts` | *to be filled in* | hbar402 fresh check, automatic repricing, shield demo records, backfill of the unrecorded sale | Hazar |
+| `apps/web/app/(story)/*` as first built (story page, stage, characters as SVG, `apps/web/DESIGN_SYSTEM.md`, `specs/frontend-rules.md`) | *to be filled in* | The story page from the team's design files | *to be filled in* |
+
+## Unattended session (night of 6 Dec)
+
+One Claude Code session ran without a team member watching, from a written task list by Hazar, and committed under Hazar's git identity. It did not deploy and did not change the live system. What it produced:
+
+| Files | What it produced | Reviewed by |
+| :-- | :-- | :-- |
+| `apps/web/app/(story)/*`, `apps/web/app/panel/`, `apps/web/app/icon.svg` | Story moved to `/` and wired to live records (flow ledger, control's check, fleet state), `/guide`, panel moved to `/panel` | *to be filled in by Hazar after review* |
+| `docs/demo-guide.md`, `docs/video-script.md`, `README.md` (security review, next steps, known limits), this file's "What the team did" section, `THIRD_PARTY.md` font rows, `SPEC.md` implementation notes | Documentation from the repository's history, the issues and the public ledgers | *to be filled in by Hazar after review* |
