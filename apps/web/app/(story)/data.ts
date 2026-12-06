@@ -12,7 +12,7 @@ export const TOPICS = {
 };
 
 export const HASHSCAN = "https://hashscan.io/testnet";
-export const ENS_APP = "https://sepolia.app.ens.domains";
+export const ENS_APP = "https://sepolia.explorer.ens.domains";
 export const MIRROR = process.env["HEDERA_MIRROR_TESTNET"] ?? "https://testnet.mirrornode.hedera.com";
 const API_URL = process.env["DARWIN_API_URL"] ?? "http://localhost:4021";
 // The deployed API, for links a visitor opens; the page itself reads API_URL.

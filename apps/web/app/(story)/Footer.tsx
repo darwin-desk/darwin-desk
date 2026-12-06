@@ -1,3 +1,5 @@
+import { ENS_APP, PARENT } from "./data";
+
 export function Footer() {
   return (
     <footer className="dd-footer">
@@ -7,7 +9,7 @@ export function Footer() {
           <a href="/guide">Guide</a>
           <a href="/panel">Live panel</a>
           <a href="https://github.com/darwin-desk/darwin-desk">Repo</a>
-          <a href="https://sepolia.app.ens.domains/darwin-desk-s3-5bf212.eth">ENS</a>
+          <a href={`${ENS_APP}/${PARENT}`}>ENS</a>
         </div>
       </div>
     </footer>

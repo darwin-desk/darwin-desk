@@ -7,7 +7,7 @@ Target length **3:10** (limit 2–4 min), ≥ 720p. The voice is a team member's
 1. https://darwin-desk.vercel.app/ (the story; use the chapter buttons `·` `1`–`5` on the stage)
 2. `flow` ledger #247, the `LOSS_MAKING` record: https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11730015/messages/247
 3. A fresh check paid to hbar402 (ledger #352): https://hashscan.io/testnet/transaction/0.0.9185802@1796515765.068002392
-4. `flow`'s ENS record (price): https://sepolia.app.ens.domains/flow.darwin-desk-s3-5bf212.eth
+4. `flow`'s ENS record (price): https://sepolia.explorer.ens.domains/flow.darwin-desk-s3-5bf212.eth
 5. `news` ledger on HashScan, messages #169 and #170: https://hashscan.io/testnet/topic/0.0.11720675
 6. Naive buyer's payment to `control`: https://hashscan.io/testnet/transaction/0.0.7162784@1796399856.260414767
 7. `decisions` #197, control's last `VERIFY_FAILED`: https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11730786/messages/197

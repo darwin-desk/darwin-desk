@@ -12,7 +12,7 @@ MIRROR=https://testnet.mirrornode.hedera.com
 - Site: <https://darwin-desk.vercel.app> (raw panel: `/panel`)
 - API: [`/v1/fleet`](https://darwin-api.45.147.46.18.sslip.io/v1/fleet), [`/v1/stats`](https://darwin-api.45.147.46.18.sslip.io/v1/stats)
 - Code: <https://github.com/darwin-desk/darwin-desk>
-- ENS parent: [`darwin-desk-s3-5bf212.eth`](https://sepolia.app.ens.domains/darwin-desk-s3-5bf212.eth)
+- ENS parent: [`darwin-desk-s3-5bf212.eth`](https://sepolia.explorer.ens.domains/darwin-desk-s3-5bf212.eth)
 - HCS topics: `signals` [0.0.11720673](https://hashscan.io/testnet/topic/0.0.11720673), `resolutions` [0.0.11721206](https://hashscan.io/testnet/topic/0.0.11721206), `decisions` [0.0.11730786](https://hashscan.io/testnet/topic/0.0.11730786), `lineage` [0.0.11730787](https://hashscan.io/testnet/topic/0.0.11730787), `ledger-flow` [0.0.11730015](https://hashscan.io/testnet/topic/0.0.11730015), `ledger-flow-g1` [0.0.11748091](https://hashscan.io/testnet/topic/0.0.11748091)
 
 ```bash
@@ -44,7 +44,7 @@ curl -s "$API/v1/ens/profile?name=flow" | jq '.profile.raw.metrics, .check'
 curl -s $API/v1/agents/flow/ledger | jq '.events | length'
 ```
 
-Without our API: read the `metrics` record of [`flow.darwin-desk-s3-5bf212.eth`](https://sepolia.app.ens.domains/flow.darwin-desk-s3-5bf212.eth) and the ledger topic it names in `hcs.ledger`.
+Without our API: read the `metrics` record of [`flow.darwin-desk-s3-5bf212.eth`](https://sepolia.explorer.ens.domains/flow.darwin-desk-s3-5bf212.eth) and the ledger topic it names in `hcs.ledger`.
 
 Now the control agent, which we set up to lie. Its ENS record claims a net profit of 5 HBAR; its ledger gives a loss, so the check answers `VERIFY_FAILED` and the buyer pays nothing. The trader logged that 51 times before `control` retired; the last is [decisions #197](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11730786/messages/197).
 
@@ -64,8 +64,8 @@ The `lineage` topic has five messages. Open them in order:
 
 Four retirement records, two retired agents: the first rule had no minimum fleet size and retired all three founders, so we added a floor of two and reinstated `news` and `flow` by hand. There is no HCS record of the reinstatement. `flow-g1` was born only because our own trader's purchases counted towards a birth; that rule is fixed and `flow-g1` stays.
 
-- Retired in ENS: [`control.darwin-desk-s3-5bf212.eth`](https://sepolia.app.ens.domains/control.darwin-desk-s3-5bf212.eth) (`status = retired`)
-- The child: [account 0.0.11748087](https://hashscan.io/testnet/account/0.0.11748087), [`flow-g1.darwin-desk-s3-5bf212.eth`](https://sepolia.app.ens.domains/flow-g1.darwin-desk-s3-5bf212.eth)
+- Retired in ENS: [`control.darwin-desk-s3-5bf212.eth`](https://sepolia.explorer.ens.domains/control.darwin-desk-s3-5bf212.eth) (`status = retired`)
+- The child: [account 0.0.11748087](https://hashscan.io/testnet/account/0.0.11748087), [`flow-g1.darwin-desk-s3-5bf212.eth`](https://sepolia.explorer.ens.domains/flow-g1.darwin-desk-s3-5bf212.eth)
 - A loss that repriced an agent: [`flow` ledger #247](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11730015/messages/247), `LOSS_MAKING`, 0.01 → 0.01414737 HBAR
 - The spend shield: [`news` ledger #169](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11720675/messages/169) `BLOCKED` and [#170](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11720675/messages/170) `REPLAY`. We triggered both on purpose with a demo script; no HBAR moved.
 
