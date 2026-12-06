@@ -75,7 +75,9 @@ async function loadEns(): Promise<{ agents: EnsAgentProfile[]; ledgers: AgentLed
     );
     return { agents, ledgers };
   } catch (error) {
-    return `ENS or mirror node unavailable: ${error instanceof Error ? error.message : String(error)}`;
+    // RPC client errors quote the request URL, and SEPOLIA_RPC_URL can carry a provider key.
+    console.error("panel: ENS or mirror read failed", error);
+    return "ENS or mirror node unavailable; try again shortly.";
   }
 }
 
