@@ -8,6 +8,7 @@ import {
   createFreshCheck,
   FRESH_CHECK_ACTION,
   FRESH_CHECK_QUOTE_TIMEOUT_MS,
+  FRESH_CHECK_REUSE_MS,
   FRESH_CHECK_SETTLE_TIMEOUT_MS,
   FRESH_CHECK_TIMEOUT_ACTION,
   type FreshCheckDeps,
@@ -48,6 +49,7 @@ function agent(mode: Mode): FleetAgent {
 function fake(price: number, usds: (number | Error | { sent: Error })[]) {
   const published: LedgerEvent[] = [];
   const calls = { quote: 0, pay: 0 };
+  const clock = { ms: Date.parse("2026-12-05T20:00:00Z") };
   const deps: FreshCheckDeps = {
     policy: fleetShieldPolicy("0.0.9000"),
     runwayCalls: async () => 42,
@@ -65,9 +67,9 @@ function fake(price: number, usds: (number | Error | { sent: Error })[]) {
     publish: async (_agent, event) => {
       published.push(event);
     },
-    now: () => new Date("2026-12-05T20:00:00Z"),
+    now: () => new Date(clock.ms),
   };
-  return { deps, published, calls };
+  return { deps, published, calls, clock };
 }
 
 test("SURVIVAL skips the fresh check: nothing quoted, paid or written", async () => {
@@ -117,7 +119,7 @@ test("a timeout after the payment went out still writes the cost, UNVERIFIED wit
 test("a paid check writes one EXTERNAL OUTBOUND_COST with the settlement tx and real runway", async () => {
   const { deps, published } = fake(0.01, [0.1]);
   const outcome = await createFreshCheck(deps)(agent("BALANCED"), "h1", "0.0.7777@1");
-  assert.deepEqual(outcome, { status: "fresh", stale: false, marginalCost: 0.01 });
+  assert.deepEqual(outcome, { status: "fresh", stale: false, marginalCost: 0.01, txId: "0.0.9185802@1796497508.000000001" });
   assert.equal(published.length, 1);
   assert.deepEqual(published[0], {
     intent_id: "fresh_0.0.7777@1",
@@ -142,13 +144,59 @@ test("a paid check writes one EXTERNAL OUTBOUND_COST with the settlement tx and 
 });
 
 test("a signal is stale once HBAR/USD moved more than 3% from its first sale's price", async () => {
-  const { deps } = fake(0.01, [0.1, 0.102, 0.0965, 0.0965]);
+  const { deps, clock } = fake(0.01, [0.1, 0.102, 0.0965, 0.0965]);
   const check = createFreshCheck(deps);
   const news = agent("BALANCED");
   assert.equal((await check(news, "h1", "tx1")).status, "fresh"); // reference 0.1
+  clock.ms += FRESH_CHECK_REUSE_MS;
   assert.equal((await check(news, "h1", "tx2")).status, "fresh"); // +2%
-  assert.deepEqual(await check(news, "h1", "tx3"), { status: "stale", stale: true, marginalCost: 0.01 }); // -3.5%
+  clock.ms += FRESH_CHECK_REUSE_MS;
+  assert.deepEqual(await check(news, "h1", "tx3"), {
+    status: "stale",
+    stale: true,
+    marginalCost: 0.01,
+    txId: "0.0.9185802@1796497508.000000003",
+  }); // -3.5%
   assert.equal((await check(news, "h2", "tx4")).status, "fresh"); // a new signal takes a new reference
+});
+
+test("later sales of the same signal reuse its paid check for 5 minutes: no payment, no cost event", async () => {
+  const { deps, published, calls, clock } = fake(0.01, [0.1, 0.0965]);
+  const check = createFreshCheck(deps);
+  const news = agent("BALANCED");
+  await check(news, "h1", "tx1");
+  clock.ms += FRESH_CHECK_REUSE_MS - 1;
+  assert.deepEqual(await check(news, "h1", "tx2"), {
+    status: "reused",
+    stale: false,
+    marginalCost: 0,
+    txId: "0.0.9185802@1796497508.000000001",
+  });
+  assert.equal(calls.pay, 1);
+  assert.equal(published.length, 1);
+
+  // Five minutes after the paid check, the next sale pays again; the result it reuses carries the stale flag.
+  clock.ms += 1;
+  assert.equal((await check(news, "h1", "tx3")).status, "stale");
+  assert.equal(calls.pay, 2);
+  assert.deepEqual(await check(news, "h1", "tx4"), {
+    status: "reused",
+    stale: true,
+    marginalCost: 0,
+    txId: "0.0.9185802@1796497508.000000002",
+  });
+  assert.equal(published.length, 2);
+});
+
+test("concurrent sales of one signal share one payment, and a failed check is retried by the next sale", async () => {
+  const { deps, calls } = fake(0.01, [new Error("hbar402 down"), 0.1]);
+  const check = createFreshCheck(deps);
+  const news = agent("BALANCED");
+  assert.equal((await check(news, "h1", "tx1")).status, "unavailable");
+  const [first, second] = await Promise.all([check(news, "h1", "tx2"), check(news, "h1", "tx3")]);
+  assert.equal(first.status, "fresh");
+  assert.equal(second.status, "reused");
+  assert.equal(calls.pay, 2);
 });
 
 // Resolves once the abort signal fires, rejecting like an aborted fetch.
@@ -188,7 +236,7 @@ test("after the payment is sent, the check waits 15 s for settlement, not 5 s", 
   t.mock.timers.tick(FRESH_CHECK_QUOTE_TIMEOUT_MS + 1);
   assert.equal(aborted, false);
   answer!({ txId: "0.0.9185802@1796501164.227656621", usd: 0.1 });
-  assert.deepEqual(await pending, { status: "fresh", stale: false, marginalCost: 0.01 });
+  assert.deepEqual(await pending, { status: "fresh", stale: false, marginalCost: 0.01, txId: "0.0.9185802@1796501164.227656621" });
   assert.equal(published[0].tx_id, "0.0.9185802@1796501164.227656621");
 });
 
