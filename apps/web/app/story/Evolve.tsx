@@ -1,3 +1,5 @@
+import { ENS_APP, HASHSCAN, PARENT, TOPICS } from "./data";
+
 export function Evolve() {
   return (
     <section id="step-3">
@@ -11,11 +13,15 @@ export function Evolve() {
         Fitness counts external revenue, real costs and measured accuracy. Our own Inspector&apos;s purchases don&apos;t
         count.
       </p>
-      {/* TODO(data): lineage HCS topic, flow-g1's new Hedera account and the retired control agent's ENS record URLs */}
       <div className="dd-links">
-        <span className="dd-todo">Lineage topic ↗</span>
+        <a href={`${HASHSCAN}/topic/${TOPICS.lineage}`} target="_blank" rel="noreferrer">
+          Lineage topic ↗
+        </a>
+        {/* TODO(data): flow-g1's Hedera account, from the BORN event on the lineage topic */}
         <span className="dd-todo">New account ↗</span>
-        <span className="dd-todo">Retired ENS record ↗</span>
+        <a href={`${ENS_APP}/control.${PARENT}`} target="_blank" rel="noreferrer">
+          Retired ENS record ↗
+        </a>
       </div>
     </section>
   );
