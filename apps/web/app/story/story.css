@@ -1,0 +1,283 @@
+/* Darwin Desk story page. Tokens from design/paletler/design-tokens.css, light theme only.
+   Scoped with :has(.dd-story) so the existing / page and globals.css stay untouched. */
+
+:root:has(.dd-story) {
+  --dd-bg: #EAF1EE;
+  --dd-card: #FFFFFF;
+  --dd-line: #CFDDD7;
+  --dd-text: #0F2623;
+  --dd-muted: #4D6762;
+  --dd-money: #0B7A68;
+  --dd-proof: #3B5BDB;
+  --dd-refuse: #C93F33;
+  --dd-refuse-bg: #FBEDEB;
+  --dd-refuse-text: #A8392F;
+  --dd-header: rgba(234, 241, 238, 0.92);
+  --dd-pill: rgba(255, 255, 255, 0.94);
+  --dd-code-bg: #0F2623;
+  --dd-code-fg: #EAF1EE;
+  --dd-violet: #6550B8;
+  --dd-ochre: #9A6A12;
+  --dd-ring-money: 11, 122, 104;
+  --dd-ring-proof: 59, 91, 219;
+  --dd-ring-refuse: 201, 63, 51;
+  --dd-radius-s: 8px;
+  --dd-radius-m: 12px;
+  --dd-radius-l: 24px;
+  --dd-max-width: 1320px;
+
+  /* globals.css sets a light/dark system theme on :root; this page is light only */
+  color-scheme: light;
+  background: var(--dd-bg);
+  color: var(--dd-text);
+  scroll-behavior: smooth;
+  /* keeps anchored sections clear of the sticky header */
+  scroll-padding-top: 72px;
+}
+
+body:has(.dd-story) {
+  margin: 0;
+}
+
+.dd-story {
+  /* font variables come from next/font on this element, so these must resolve here, not on :root */
+  --dd-font-head: var(--font-syne), "Syne", sans-serif;
+  --dd-font-body: var(--font-dm-sans), "DM Sans", system-ui, sans-serif;
+  --dd-font-mono: var(--font-dm-mono), "DM Mono", monospace;
+  font-family: var(--dd-font-body);
+
+  /* neutralise globals.css element rules (section, headings, links) */
+  & section {
+    margin-top: 0;
+  }
+  & a {
+    color: var(--dd-proof);
+    text-decoration: none;
+  }
+  & a:hover {
+    text-decoration: underline;
+  }
+  & h1 {
+    margin: 0;
+    font: 800 56px/1.02 var(--dd-font-head);
+    letter-spacing: -0.02em;
+  }
+}
+
+/* ---------- header ---------- */
+.dd-header {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--dd-header);
+  border-bottom: 1px solid var(--dd-line);
+  backdrop-filter: blur(6px);
+}
+.dd-bar {
+  max-width: var(--dd-max-width);
+  margin: 0 auto;
+  padding: 12px 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.dd-story .dd-logo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--dd-text);
+  font: 800 20px var(--dd-font-head);
+}
+.dd-story .dd-logo:hover {
+  text-decoration: none;
+}
+.dd-story nav a {
+  padding: 10px 12px;
+  color: var(--dd-muted);
+  font: 500 14px var(--dd-font-body);
+}
+.dd-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font: 500 13px var(--dd-font-mono);
+}
+.dd-live::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dd-money);
+  margin-right: 8px;
+  animation: dd-blink 1.6s steps(1) infinite;
+}
+.dd-story .dd-btn {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--dd-text);
+  color: var(--dd-bg);
+  font: 500 13px var(--dd-font-mono);
+}
+
+/* ---------- layout ---------- */
+.dd-wrap {
+  max-width: var(--dd-max-width);
+  margin: 0 auto;
+  padding: 0 24px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 40px;
+}
+.dd-col {
+  flex: 1 1 440px;
+  min-width: 0;
+}
+.dd-col section {
+  min-height: 680px;
+  /* same 24px block padding as .dd-side, so tall sections start level with the stage */
+  padding: 24px 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 18px;
+}
+.dd-col p {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.6;
+  color: var(--dd-muted);
+}
+.dd-story .dd-lead {
+  font-size: 18px;
+}
+.dd-kick {
+  font: 500 12px var(--dd-font-mono);
+  letter-spacing: 0.12em;
+  color: var(--dd-muted);
+}
+
+/* ---------- hero ---------- */
+.dd-pulse {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--dd-radius-m);
+  background: var(--dd-card);
+  border: 1px solid var(--dd-line);
+  font: 400 13px var(--dd-font-mono);
+}
+.dd-todo {
+  color: var(--dd-muted);
+}
+.dd-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dd-story .dd-pill {
+  padding: 10px 14px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  font-size: 14px;
+}
+.dd-story .dd-pill.is-money { color: var(--dd-money); }
+.dd-story .dd-pill.is-refuse { color: var(--dd-refuse); }
+
+/* ---------- stage ---------- */
+.dd-side {
+  flex: 1 1 540px;
+  min-width: 0;
+  align-self: flex-start;
+  position: sticky;
+  top: 84px;
+  padding: 24px 0;
+}
+.dd-stage {
+  --dd-ring: var(--dd-ring-money);
+  position: relative;
+  height: 620px;
+  border-radius: var(--dd-radius-l);
+  background: var(--dd-card);
+  border: 1px solid var(--dd-line);
+  overflow: hidden;
+}
+.dd-stage-top {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  z-index: 2;
+}
+.dd-cap {
+  padding: 6px 10px;
+  border-radius: var(--dd-radius-s);
+  background: var(--dd-bg);
+  color: var(--dd-money);
+  font: 500 12px var(--dd-font-mono);
+}
+
+/* B4 contour rings; --dd-ring is set on the stage per section */
+.dd-rings {
+  position: absolute;
+  inset: -80px;
+  background-image:
+    repeating-radial-gradient(circle at 30% 35%, rgba(var(--dd-ring), 0) 0 22px, rgba(var(--dd-ring), 0.14) 22px 23px),
+    repeating-radial-gradient(circle at 75% 72%, rgba(var(--dd-ring), 0) 0 26px, rgba(var(--dd-ring), 0.10) 26px 27px);
+  animation: dd-pan 14s ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* ---------- agent ---------- */
+.dd-agent {
+  display: block;
+  overflow: visible;
+  flex: none;
+}
+.dd-agent .a-breathe { transform-box: view-box; transform-origin: 32px 56px; animation: dd-breathe 3.2s ease-in-out infinite; }
+.dd-agent .a-wob { transform-box: view-box; transform-origin: 32px 56px; animation: dd-wob 2.2s ease-in-out infinite; }
+.dd-agent .a-sig { transform-box: fill-box; transform-origin: center; animation: dd-sig 2.2s ease-out infinite; }
+.dd-agent .a-tilt { transform-box: view-box; transform-origin: 32px 13px; animation: dd-tilt 3s ease-in-out infinite; }
+.dd-agent .a-look { transform-box: view-box; transform-origin: 32px 32px; animation: dd-look 5s ease-in-out infinite; }
+.dd-agent .a-blink { transform-box: fill-box; transform-origin: center; animation: dd-eyeblink 4.2s infinite; }
+.dd-agent .a-sway { animation: dd-sway 2.4s ease-in-out infinite; }
+.dd-agent .a-bub { transform-box: fill-box; transform-origin: center; animation: dd-bub 1.8s ease-out infinite; }
+.dd-agent .a-drop { transform-box: fill-box; animation: dd-drop 2.6s ease-in infinite; }
+.dd-agent .a-wave { transform-box: view-box; transform-origin: 9px 36px; animation: dd-wave 1.8s ease-in-out infinite; }
+.dd-agent.a-hop { animation: dd-hop 1.4s ease-in-out infinite; filter: hue-rotate(-40deg) saturate(1.15); }
+.dd-agent.a-floaty { animation: dd-floaty 3s ease-in-out infinite; }
+
+/* ---------- motion ---------- */
+@keyframes dd-pan { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(-30px, -20px); } }
+@keyframes dd-blink { 50% { opacity: 0.25; } }
+@keyframes dd-breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.035, 0.965); } }
+@keyframes dd-wob { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+@keyframes dd-eyeblink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.1); } }
+@keyframes dd-look { 0%, 35%, 100% { transform: translateX(0); } 45%, 60% { transform: translateX(-2px); } 70%, 85% { transform: translateX(2px); } }
+@keyframes dd-sig { 0% { opacity: 0; transform: scale(0.5); } 40% { opacity: 0.8; } 100% { opacity: 0; transform: scale(1.6); } }
+@keyframes dd-tilt { 0%, 100% { transform: rotate(-7deg); } 50% { transform: rotate(7deg); } }
+@keyframes dd-sway { 0%, 100% { transform: translateX(-1.5px); } 50% { transform: translateX(1.5px); } }
+@keyframes dd-wave { 0%, 100% { transform: rotate(0); } 25%, 75% { transform: rotate(-28deg); } 50% { transform: rotate(8deg); } }
+@keyframes dd-drop { 0% { transform: translateY(0); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateY(12px); opacity: 0; } }
+@keyframes dd-bub { 0% { transform: translateY(0); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateY(-6px); opacity: 0; } }
+@keyframes dd-floaty { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6%); } }
+@keyframes dd-hop { 0%, 100% { transform: translateY(0); } 35% { transform: translateY(-8%); } 55% { transform: translateY(0); } }
+
+@media (prefers-reduced-motion: reduce) {
+  :root:has(.dd-story) {
+    scroll-behavior: auto;
+  }
+  .dd-story *,
+  .dd-story *::before,
+  .dd-story *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
