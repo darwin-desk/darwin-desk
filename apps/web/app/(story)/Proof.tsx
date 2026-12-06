@@ -1,8 +1,9 @@
 import type { TraderControl } from "@darwin/shared";
 import type { Stats } from "../lineage.tsx";
+import { Count } from "./Count";
 import { HASHSCAN, messageUrl, MIRROR, PUBLIC_API, TOPICS, type StoryData } from "./data";
 
-type Metric = { label: string; value: string | null; source: { href: string; text: string } };
+type Metric = { label: string; value: number | string | null | undefined; source: { href: string; text: string } };
 
 // Values come from /v1/stats; without it each box keeps a visible placeholder.
 export function Proof({
@@ -14,18 +15,17 @@ export function Proof({
   trader: StoryData["trader"];
   control: TraderControl | null;
 }) {
-  const show = (n: number | null | undefined) => (n === null || n === undefined ? null : String(n));
   const flowLedger = { href: `${HASHSCAN}/topic/${TOPICS.flowLedger}`, text: "flow ledger ↗" };
   const statsApi = { href: `${PUBLIC_API}/v1/stats`, text: "/v1/stats ↗" };
   const metrics: Metric[] = [
-    { label: "sales", value: show(stats?.sales), source: statsApi },
-    { label: "external buyers", value: show(stats?.externalCounterparties), source: flowLedger },
+    { label: "sales", value: stats?.sales, source: statsApi },
+    { label: "external buyers", value: stats?.externalCounterparties, source: flowLedger },
     // No single explorer page counts sales across ledgers, lists every account or sums every topic; these link to the API's own count.
-    { label: "new Hedera accounts", value: show(stats?.accountsCreated), source: statsApi },
-    { label: "HCS messages", value: show(stats?.hcsMessages), source: statsApi },
+    { label: "new Hedera accounts", value: stats?.accountsCreated, source: statsApi },
+    { label: "HCS messages", value: stats?.hcsMessages, source: statsApi },
     {
       label: "VERIFY_FAILED on the control agent",
-      value: show(stats?.verifyFailedControl),
+      value: stats?.verifyFailedControl,
       source: { href: `${HASHSCAN}/topic/${TOPICS.decisions}`, text: "decisions topic ↗" },
     },
     {
@@ -42,10 +42,10 @@ export function Proof({
       <div className="dd-two">
         {metrics
           // a counter the API could not read is left out, and so is a row with nothing behind it (0 external buyers)
-          .filter((m) => m.value !== null && !(m.label === "external buyers" && m.value === "0"))
+          .filter((m) => m.value != null && !(m.label === "external buyers" && m.value === 0))
           .map((m) => (
             <div className="dd-box" key={m.label}>
-              <b>{m.value}</b>
+              {typeof m.value === "number" ? <Count value={m.value} /> : <b>{m.value}</b>}
               <small>{m.label}</small>
               <a href={m.source.href} target="_blank" rel="noreferrer">
                 {m.source.text}

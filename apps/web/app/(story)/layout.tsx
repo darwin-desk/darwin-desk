@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { DM_Mono, DM_Sans, Syne } from "next/font/google";
 import "./story.css";
+import { THEME_SCRIPT } from "./Theme";
 
 const syne = Syne({ subsets: ["latin"], variable: "--font-syne" });
 const dmSans = DM_Sans({ subsets: ["latin"], variable: "--font-dm-sans" });
@@ -13,5 +14,10 @@ export const metadata: Metadata = {
 };
 
 export default function StoryLayout({ children }: { children: ReactNode }) {
-  return <div className={`dd-story ${syne.variable} ${dmSans.variable} ${dmMono.variable}`}>{children}</div>;
+  return (
+    <div className={`dd-story ${syne.variable} ${dmSans.variable} ${dmMono.variable}`}>
+      <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      {children}
+    </div>
+  );
 }
