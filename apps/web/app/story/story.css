@@ -422,8 +422,8 @@ body:has(.dd-story) {
   position: absolute;
   left: 64%;
   top: 64%;
-  /* below the refusal point, clear of the inspector's label */
-  transform: translate(-50%, 60%);
+  /* starts at the refusal point and runs right, clear of the inspector's label and the control agent */
+  transform: translate(0, -50%);
   padding: 6px 10px;
   border-radius: var(--dd-radius-s);
   background: var(--dd-refuse-bg);
