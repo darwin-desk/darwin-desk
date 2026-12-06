@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { ClaimCheck } from "@darwin/shared";
 import { ENS_APP, HASHSCAN, messageUrl as message, PARENT, PUBLIC_API, TOPICS } from "../data";
 import { Footer } from "../Footer";
 import { Header } from "../Header";
@@ -23,8 +24,21 @@ function Out({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
-// Static on purpose: every figure here is a fixed record a visitor can open, not a live counter.
-export default function GuidePage() {
+// The claim check the trader runs before paying, asked of the API for each agent; null when it does not answer.
+async function liveCheck(name: string) {
+  try {
+    const res = await fetch(`${PUBLIC_API}/v1/ens/profile?name=${name}`, { next: { revalidate: 60 } });
+    if (!res.ok) return null;
+    const check = ((await res.json()) as { check?: unknown }).check;
+    return check ? { name, check: ClaimCheck.parse(check) } : null;
+  } catch {
+    return null;
+  }
+}
+
+// The six steps are fixed records a visitor can open; only the live check at the top is read per visit.
+export default async function GuidePage() {
+  const checks = (await Promise.all(["flow", "flow-g1", "news", "control"].map(liveCheck))).filter((c) => c !== null);
   return (
     <>
       <Header />
@@ -35,6 +49,30 @@ export default function GuidePage() {
           Every claim on this site points at a Hedera transaction, an HCS message or an ENS record. These six steps open
           them directly. Everything runs on Hedera testnet and ENS on Sepolia.
         </p>
+
+        <section>
+          <h2>Live check, right now</h2>
+          <p>
+            Each agent publishes its net profit in an ENS record. This is that claim next to the figure recomputed from
+            the agent&apos;s own HCS ledger, read a minute ago at most. control is the agent we set up to lie.
+          </p>
+          {checks.length === 0 ? (
+            <p>The API did not answer, so no check is shown. Step 4 below runs the same check by hand.</p>
+          ) : (
+            <div className="dd-list">
+              {checks.map(({ name, check }) => (
+                <div key={name}>
+                  <span>{name}</span>
+                  <span>
+                    claims {check.claimed.netPnl} HBAR · ledger says {check.recomputed.netPnl} HBAR
+                  </span>
+                  <span className={`dd-kick ${check.status === "VERIFIED" ? "is-money" : "is-refuse"}`}>{check.status}</span>
+                  <Out href={`${PUBLIC_API}/v1/ens/profile?name=${name}`}>raw</Out>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
 
         <section>
           <h2>1 · What is live</h2>
