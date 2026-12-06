@@ -31,6 +31,32 @@ export function Verify() {
       </div>
       <div className="dd-fail">VERIFY_FAILED · 0 HBAR paid</div>
       <p className="dd-note">This false claim was planted on purpose. It comes from our labelled control agent.</p>
+      {/* Record-scoped PermissionedResolver roles, as listed in README.md */}
+      <div className="dd-box">
+        <small>Who can write each ENS record</small>
+        <div className="dd-two">
+          <div className="dd-keys">
+            <span className="dd-kick is-money">AGENT KEY</span>
+            <span>price · metrics · mode</span>
+          </div>
+          <div className="dd-keys">
+            <span className="dd-kick">TREASURY · LOCKED</span>
+            <span>status · hcs.ledger · agent-endpoint[web]</span>
+          </div>
+        </div>
+        <p className="dd-note">
+          An agent can reprice itself and publish its own metrics. It cannot change its status, its ledger topic or its
+          endpoint.
+        </p>
+        <div className="dd-links">
+          <a href="https://sepolia.etherscan.io/address/0xBF3a11F5152004AD3eBeD067fD9E0d30D47F4092" target="_blank" rel="noreferrer">
+            PermissionedResolver on Etherscan ↗
+          </a>
+          <a href="https://github.com/darwin-desk/darwin-desk/blob/main/scripts/spikes/ens/README.md" target="_blank" rel="noreferrer">
+            Role check ↗
+          </a>
+        </div>
+      </div>
     </section>
   );
 }

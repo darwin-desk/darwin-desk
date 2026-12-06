@@ -1,10 +1,19 @@
+import type { TraderControl } from "@darwin/shared";
 import type { Stats } from "../lineage.tsx";
-import { HASHSCAN, MIRROR, TOPICS } from "./data";
+import { HASHSCAN, messageUrl, MIRROR, TOPICS, type StoryData } from "./data";
 
 type Metric = { label: string; value: string | null; source?: { href: string; text: string } };
 
 // Values come from /v1/stats; without it each box keeps a visible placeholder.
-export function Proof({ stats }: { stats: Stats | null }) {
+export function Proof({
+  stats,
+  trader,
+  control,
+}: {
+  stats: Stats | null;
+  trader: StoryData["trader"];
+  control: TraderControl | null;
+}) {
   const show = (n: number | null | undefined) => (n === null || n === undefined ? null : String(n));
   const newsLedger = { href: `${HASHSCAN}/topic/${TOPICS.newsLedger}`, text: "news ledger ↗" };
   const metrics: Metric[] = [
@@ -47,6 +56,39 @@ export function Proof({ stats }: { stats: Stats | null }) {
               )}
             </div>
           ))}
+      </div>
+      {/* Read only on the public site: no approve or emergency-stop control here. */}
+      <div className="dd-box">
+        <small>Trader agent · last decision</small>
+        {trader.decision ? (
+          <span className="dd-keys">
+            <span>
+              {trader.decision.value.action}
+              {trader.decision.value.reason ? ` · ${trader.decision.value.reason}` : ""}
+            </span>
+            <a href={messageUrl(TOPICS.decisions, trader.decision.seq)} target="_blank" rel="noreferrer">
+              decision on the mirror node ↗
+            </a>
+          </span>
+        ) : (
+          <span className="dd-todo">[no trade decision found]</span>
+        )}
+        {trader.swap ? (
+          <a href={`${HASHSCAN}/transaction/${trader.swap.value.txId}`} target="_blank" rel="noreferrer">
+            Last SaucerSwap swap on HashScan ({trader.swap.value.ts.slice(0, 10)}) ↗
+          </a>
+        ) : (
+          <span className="dd-todo">[no swap found]</span>
+        )}
+        {control ? (
+          <span>
+            Control: emergency stop {control.emergencyStop ? "on" : "off"} · {control.pending.length} pending approvals · read
+            only
+          </span>
+        ) : (
+          // TODO(data): /v1/trader/control did not answer
+          <span className="dd-todo">Control: [state unavailable] · read only</span>
+        )}
       </div>
       <span className="dd-links">
         <a href={`${MIRROR}/api/v1/topics/${TOPICS.newsLedger}/messages`} target="_blank" rel="noreferrer">
