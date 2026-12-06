@@ -49,7 +49,7 @@ const HCS_CARD: StoryEvent = {
 
 // Chapters 0-2 show the fleet as it launched on 4 Dec; from chapter 3 on the stage shows who is retired now.
 const SCENES: Scene[] = [
-  { ring: "money", cap: "Fleet · at launch", tone: "money", focus: "all", dots: ["inspector-scout", "inspector-tracker"] },
+  { ring: "money", cap: "Original fleet · at launch", tone: "money", focus: "all", dots: ["inspector-scout", "inspector-tracker"] },
   {
     ring: "money",
     cap: "01 · Pays its own way",

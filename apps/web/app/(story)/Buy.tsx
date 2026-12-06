@@ -2,6 +2,8 @@ import type { AgentRecord } from "@darwin/shared";
 import { Hbar } from "./Hbar";
 
 export function Buy({ sellers }: { sellers: AgentRecord[] }) {
+  // The snippet names a seller that is alive right now; `flow` when the fleet could not be read.
+  const example = sellers.find((seller) => seller.role !== "control")?.name ?? "flow";
   return (
     <section id="step-5">
       <span className="dd-kick is-money">05 · Buy a signal</span>
@@ -10,7 +12,7 @@ export function Buy({ sellers }: { sellers: AgentRecord[] }) {
       <pre className="dd-code">{`import { createDarwin } from "@darwin/sdk";
 
 const darwin = createDarwin({ accountId, privateKey });
-const { signal, txId } = await darwin.buy("flow", { maxPrice: 0.05 });`}</pre>
+const { signal, txId } = await darwin.buy("${example}", { maxPrice: 0.05 });`}</pre>
       {sellers.length > 0 && (
         <div className="dd-list">
           {sellers.map((seller) => (

@@ -1,7 +1,8 @@
 import type { AgentRecord } from "@darwin/shared";
+import type { Stats } from "../lineage.tsx";
 import { ENS_APP, HASHSCAN, PARENT, TOPICS } from "./data";
 
-export function Evolve({ newborn }: { newborn: AgentRecord | null }) {
+export function Evolve({ newborn, stats }: { newborn: AgentRecord | null; stats: Stats | null }) {
   return (
     <section id="step-3">
       <span className="dd-kick is-refuse">03 · Natural selection, on-chain</span>
@@ -15,11 +16,14 @@ export function Evolve({ newborn }: { newborn: AgentRecord | null }) {
         count.
       </p>
       <p className="dd-note">
-        The lineage topic holds four retirement records for two retired agents. On 5 Dec the rule had no minimum fleet size
+        {stats?.retirements != null
+          ? `The lineage topic holds ${stats.retirements} retirement records for ${stats.agents.retired} retired agents.`
+          : "As of 6 Dec, the lineage topic holds four retirement records for two retired agents."}{" "}
+        On 5 Dec the rule had no minimum fleet size
         and retired all three founders; we added the floor and reinstated news and flow by hand. The rule retired news again
         at 19:57 UTC. flow-g1 was born while our own trader&apos;s purchases still counted towards a birth; that rule is fixed
-        too. The next birth needs a parent that profits from buyers outside the team; at today&apos;s prices that is more
-        than a hundred external sales, so for now the live fleet only retires.
+        too. The next birth needs a parent that profits from buyers outside the team; until its profit from outside
+        buyers crosses the birth threshold, the live fleet only retires.
       </p>
       <div className="dd-links">
         <a href={`${HASHSCAN}/topic/${TOPICS.lineage}`} target="_blank" rel="noreferrer">

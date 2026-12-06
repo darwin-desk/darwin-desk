@@ -29,7 +29,7 @@ export default async function StoryPage() {
           <Hero sale={story.sale} />
           <Earn sale={story.sale} />
           <Verify check={story.controlCheck} naiveSale={story.naiveSale} />
-          <Evolve newborn={story.fleet?.find((agent) => agent.name === "flow-g1") ?? null} />
+          <Evolve newborn={story.fleet?.find((agent) => agent.name === "flow-g1") ?? null} stats={stats} />
           <Proof stats={stats} trader={story.trader} control={control} />
           <Buy sellers={alive} />
         </div>

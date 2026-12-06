@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { AgentRecord, ClaimCheck } from "@darwin/shared";
 import { ENS_APP, HASHSCAN, messageUrl as message, PARENT, PUBLIC_API, TOPICS } from "../data";
 import { Footer } from "../Footer";
+import { formatHbar } from "../format";
 import { Header } from "../Header";
 import { Hbar } from "../Hbar";
 
@@ -120,7 +121,10 @@ export default async function GuidePage() {
           </ul>
           <pre className="dd-code">{`curl -s ${PUBLIC_API}/health
 curl -s ${PUBLIC_API}/v1/fleet`}</pre>
-          <p>The second command lists four agents: flow and flow-g1 alive, news and control retired.</p>
+          <p>
+            On 6 Dec at 13:00 UTC the second command listed four agents: flow and flow-g1 alive, news and control
+            retired. A new birth or retirement adds to it.
+          </p>
         </section>
 
         <section>
@@ -164,7 +168,7 @@ curl -s ${PUBLIC_API}/v1/agents/flow/ledger | jq '.events | length'`}</pre>
           <p>
             Now the control agent, which we set up to lie. Its ENS record claims a net profit of 5 HBAR; its ledger gives
             a loss, so the check answers VERIFY_FAILED and the buyer pays nothing. The trader logged that 51 times before
-            control retired; the last is <Out href={message(TOPICS.decisions, 197)}>decisions #197</Out>.
+            control retired on 5 Dec; the last is <Out href={message(TOPICS.decisions, 197)}>decisions #197</Out>.
           </p>
           <pre className="dd-code">{`curl -s "${PUBLIC_API}/v1/ens/profile?name=control" | jq '.check'`}</pre>
           <p>
@@ -176,7 +180,7 @@ curl -s ${PUBLIC_API}/v1/agents/flow/ledger | jq '.events | length'`}</pre>
 
         <section>
           <h2>4 · See selection</h2>
-          <p>The lineage topic has five messages. Open them in order:</p>
+          <p>As of 6 Dec the lineage topic has five messages; newer ones follow #5. Open them in order:</p>
           <ul>
             <li>
               <Out href={message(TOPICS.lineage, 1)}>#1</Out> control retired (5 Dec 02:13 UTC) ·{" "}
@@ -205,8 +209,8 @@ curl -s ${PUBLIC_API}/v1/agents/flow/ledger | jq '.events | length'`}</pre>
               <Out href={`${ENS_APP}/flow-g1.${PARENT}`}>flow-g1.{PARENT}</Out>
             </li>
             <li>
-              A loss that repriced an agent: <Out href={message(TOPICS.flowLedger, 247)}>flow ledger #247</Out>,
-              LOSS_MAKING, 0.01 → 0.01414737 HBAR
+              Example of a loss that repriced an agent: <Out href={message(TOPICS.flowLedger, 247)}>flow ledger #247</Out>,
+              LOSS_MAKING, {formatHbar(0.01, "price", { unit: false })} → <Hbar value={0.01414737} kind="price" />
             </li>
             <li>
               The spend shield: <Out href={message(NEWS_LEDGER, 169)}>news ledger #169</Out> BLOCKED and{" "}
