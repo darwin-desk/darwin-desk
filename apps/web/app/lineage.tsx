@@ -1,5 +1,6 @@
 import type { EnsAgentProfile } from "@darwin/ens";
 import type { LineageEvent } from "@darwin/shared";
+import { Count } from "./(story)/Count";
 
 // GET /v1/stats; a field is null when the API could not read its source.
 export interface Stats {
@@ -54,22 +55,23 @@ export function Counters({ stats }: { stats: Stats | string }) {
       </section>
     );
   }
-  const counters: [string, string][] = [
-    ["Sales", show(stats.sales)],
+  // Whole numbers count to their new value after a refresh; HBAR amounts and pairs stay plain text.
+  const counters: [string, number | string | null][] = [
+    ["Sales", stats.sales],
     ["External revenue", `${show(stats.externalRevenue, 3)} HBAR`],
     ["Internal revenue", `${show(stats.internalRevenue, 3)} HBAR`],
-    ["External counterparties", show(stats.externalCounterparties)],
-    ["VERIFY_FAILED · control", show(stats.verifyFailedControl)],
+    ["External counterparties", stats.externalCounterparties],
+    ["VERIFY_FAILED · control", stats.verifyFailedControl],
     [
       "VERIFY_FAILED · other sellers",
-      show(stats.verifyFailed === null || stats.verifyFailedControl === null ? null : stats.verifyFailed - stats.verifyFailedControl),
+      stats.verifyFailed === null || stats.verifyFailedControl === null ? null : stats.verifyFailed - stats.verifyFailedControl,
     ],
-    ["Resolved signals", show(stats.resolutions)],
-    ["Births", show(stats.births)],
-    ["Retirements", show(stats.retirements)],
+    ["Resolved signals", stats.resolutions],
+    ["Births", stats.births],
+    ["Retirements", stats.retirements],
     ["Agents alive / retired", `${stats.agents.alive} / ${stats.agents.retired}`],
-    ["Accounts created", show(stats.accountsCreated)],
-    ["HCS messages", show(stats.hcsMessages)],
+    ["Accounts created", stats.accountsCreated],
+    ["HCS messages", stats.hcsMessages],
   ];
   return (
     <section>
@@ -77,7 +79,7 @@ export function Counters({ stats }: { stats: Stats | string }) {
       <div className="counters">
         {counters.map(([label, value]) => (
           <div key={label} className="counter">
-            <div className="counter-value">{value}</div>
+            <div className="counter-value">{typeof value === "number" ? <Count value={value} /> : (value ?? "—")}</div>
             <div className="muted">{label}</div>
           </div>
         ))}

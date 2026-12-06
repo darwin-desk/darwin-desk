@@ -590,6 +590,7 @@ body:has(.dd-story) {
 .dd-agent.a-floaty { animation: dd-floaty 3s ease-in-out infinite; }
 
 /* ---------- motion ---------- */
+@keyframes dd-fresh { from { background: color-mix(in srgb, var(--dd-money) 22%, transparent); } }
 @keyframes dd-rise { from { opacity: 0; transform: translateY(8px); } }
 @keyframes dd-blink { 50% { opacity: 0.25; } }
 @keyframes dd-slidein { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
@@ -764,6 +765,12 @@ body:has(.dd-story) {
   }
   & tr:last-child td {
     border-bottom: 0;
+  }
+  & .counter-value b {
+    font: inherit;
+  }
+  & tr.is-fresh {
+    animation: dd-fresh 2s ease-out;
   }
   & .tree ul {
     border-color: var(--dd-line);
