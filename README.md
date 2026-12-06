@@ -7,7 +7,8 @@ Built at [ETHGlobal Agentic Markets 2026](https://ethglobal.com/events/agenticma
 ## Live deployment (testnet)
 
 - **API (24/7):** https://darwin-api.45.147.46.18.sslip.io (`GET /v1/fleet`, `/v1/stats`, `/v1/trader/decisions`, `/v1/lineage`, `/v1/ens/profile?name=...`, `/v1/evolution/preview`, `/v1/trader/control`, `/v1/lab`)
-- **Web panel:** https://darwin-desk.vercel.app/
+- **Site:** https://darwin-desk.vercel.app/ (the story, read from the live ledgers) · raw panel: https://darwin-desk.vercel.app/panel
+- **Verify it yourself in 5 minutes:** https://darwin-desk.vercel.app/guide · same steps in [`docs/demo-guide.md`](docs/demo-guide.md)
 - **ENSv2 parent (Sepolia):** `darwin-desk-s3-5bf212.eth` (agents: `flow` and its child `flow-g1` alive; `news` and `control` retired, per `/v1/fleet` at 00:30 UTC on 6 Dec)
 
 ## The problem
