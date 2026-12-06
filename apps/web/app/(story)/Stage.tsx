@@ -5,7 +5,7 @@ import { Agent, type AgentKind } from "./Agent";
 import type { StoryEvent, StoryTone } from "./data";
 
 type Slot = "visitor" | "scout" | "tracker" | "inspector" | "control" | "newborn";
-type Dot = "visitor-scout" | "inspector-scout" | "inspector-tracker" | "inspector-newborn" | "refused";
+type Dot = "visitor-tracker" | "inspector-scout" | "inspector-tracker" | "inspector-newborn" | "refused";
 
 interface Scene {
   ring: "money" | "proof" | "refuse";
@@ -14,14 +14,15 @@ interface Scene {
   focus: Slot[] | "all";
   dots: Dot[];
   badge?: true;
-  // after Evolve: control is retired (ghost) and flow-g1 is born from the tracker
+  // after Evolve: retired agents are ghosts and flow-g1 is born from the tracker
   evolved?: true;
 }
 
 const POS: Record<Slot, [number, number]> = {
   visitor: [50, 14],
-  scout: [24, 34],
-  tracker: [24, 74],
+  // the Tracker (flow) sits next to the visitor: the external buyer bought from flow
+  scout: [24, 74],
+  tracker: [24, 34],
   inspector: [76, 48],
   // 72 rather than the template's 80 keeps its label clear of the event cards
   control: [52, 72],
@@ -29,17 +30,16 @@ const POS: Record<Slot, [number, number]> = {
 };
 
 const DUR: Record<Dot, number> = {
-  "visitor-scout": 2.6,
-  "inspector-scout": 2.2,
-  "inspector-tracker": 2.8,
+  "visitor-tracker": 2.6,
+  "inspector-scout": 2.8,
+  "inspector-tracker": 2.2,
   "inspector-newborn": 2.0,
   refused: 2.4,
 };
 
 const PARENT = ".darwin-desk-s3-5bf212.eth";
 
-// Event cards are real HCS records passed in from the page; a card whose record was not found is left
-// out, so an event type that has not happened (LOSS_MAKING so far) never shows.
+// Event cards are real HCS records passed in from the page; a card whose record was not found is left out.
 const HCS_CARD: StoryEvent = {
   code: "HCS",
   tone: "proof",
@@ -47,14 +47,15 @@ const HCS_CARD: StoryEvent = {
   href: "",
 };
 
+// Chapters 0-2 show the fleet as it launched on 4 Dec; from chapter 3 on the stage shows who is retired now.
 const SCENES: Scene[] = [
-  { ring: "money", cap: "Fleet · live", tone: "money", focus: "all", dots: ["visitor-scout", "inspector-scout", "inspector-tracker"] },
+  { ring: "money", cap: "Fleet · at launch", tone: "money", focus: "all", dots: ["inspector-scout", "inspector-tracker"] },
   {
     ring: "money",
     cap: "01 · Pays its own way",
     tone: "money",
-    focus: ["visitor", "scout"],
-    dots: ["visitor-scout"],
+    focus: ["visitor", "tracker"],
+    dots: ["visitor-tracker"],
   },
   {
     ring: "proof",
@@ -68,7 +69,7 @@ const SCENES: Scene[] = [
     ring: "refuse",
     cap: "03 · Natural selection",
     tone: "refuse",
-    focus: ["control", "tracker", "newborn"],
+    focus: ["control", "scout", "tracker", "newborn"],
     dots: ["inspector-newborn"],
     evolved: true,
   },
@@ -77,21 +78,21 @@ const SCENES: Scene[] = [
     cap: "04 · Every event is on Hedera",
     tone: "proof",
     focus: "all",
-    dots: ["visitor-scout", "inspector-scout"],
+    dots: ["inspector-tracker", "inspector-newborn"],
     evolved: true,
   },
-  // TODO(data): switch to live mirror-node mode here
   {
     ring: "money",
-    cap: "05 · Now live",
+    cap: "05 · Fleet today",
     tone: "money",
     focus: "all",
-    dots: ["visitor-scout", "inspector-scout", "inspector-tracker", "inspector-newborn"],
+    dots: ["inspector-tracker", "inspector-newborn"],
     evolved: true,
   },
 ];
 
-export function Stage({ events }: { events: Record<number, StoryEvent[]> }) {
+// `retired` holds the labels /v1/fleet reports as retired; without the API nobody is drawn as retired.
+export function Stage({ events, retired }: { events: Record<number, StoryEvent[]>; retired: string[] }) {
   const [step, setStep] = useState(0);
 
   // The active chapter is the last one whose top edge has passed a line across the viewport: 55% down
@@ -148,14 +149,14 @@ export function Stage({ events }: { events: Record<number, StoryEvent[]> }) {
   const scene = SCENES[step];
   const cards = step === 4 ? [HCS_CARD] : (events[step] ?? []);
   const evolved = scene.evolved === true;
+  const seller = (slot: Slot, kind: AgentKind, role: string, tone: string, size: number, ens: string) =>
+    evolved && retired.includes(ens) ? { slot, kind: "ghost" as const, role: "RETIRED", tone: "muted", size: 74, ens } : { slot, kind, role, tone, size, ens };
   const nodes: { slot: Slot; kind: AgentKind; role: string; tone: string; size: number; ens?: string; label?: string }[] = [
     { slot: "visitor", kind: "visitor", role: "VISITOR", tone: "violet", size: 76, label: "external buyer" },
-    { slot: "scout", kind: "scout", role: "SCOUT", tone: "money", size: 88, ens: "news" },
-    { slot: "tracker", kind: "tracker", role: "TRACKER", tone: "ochre", size: 80, ens: "flow" },
+    seller("scout", "scout", "SCOUT", "money", 88, "news"),
+    seller("tracker", "tracker", "TRACKER", "ochre", 80, "flow"),
     { slot: "inspector", kind: "inspector", role: "INSPECTOR", tone: "proof", size: 92, label: "trader agent" },
-    evolved
-      ? { slot: "control", kind: "ghost", role: "RETIRED", tone: "muted", size: 74, ens: "control" }
-      : { slot: "control", kind: "control", role: "CONTROL", tone: "refuse", size: 74, ens: "control" },
+    seller("control", "control", "CONTROL", "refuse", 74, "control"),
   ];
   if (evolved) nodes.push({ slot: "newborn", kind: "newborn", role: "NEWBORN", tone: "money", size: 78, ens: "flow-g1" });
 
@@ -186,7 +187,7 @@ export function Stage({ events }: { events: Record<number, StoryEvent[]> }) {
       <div className="dd-canvas">
         <div className="dd-rings" />
         <svg className="dd-edges" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          {edge("visitor", "scout", "proof", true)}
+          {edge("visitor", "tracker", "proof", true)}
           {edge("inspector", "scout", "line")}
           {edge("inspector", "tracker", "line")}
           {edge("inspector", "control", step === 2 ? "refuse" : "line", true)}
@@ -196,7 +197,7 @@ export function Stage({ events }: { events: Record<number, StoryEvent[]> }) {
         {scene.dots.map((dot, i) => (
           <span
             key={`${step}-${dot}`}
-            className={dot === "visitor-scout" ? "dd-dot is-proof" : "dd-dot"}
+            className={dot === "visitor-tracker" ? "dd-dot is-proof" : "dd-dot"}
             style={{ animation: `dd-pay-${dot} ${DUR[dot]}s linear ${i * 0.4}s infinite` }}
           />
         ))}

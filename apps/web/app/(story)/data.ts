@@ -1,15 +1,22 @@
 import { decodeTopicMessage } from "@darwin/hedera";
-import { LedgerEvent, LineageEvent, TraderControl, TraderDecision } from "@darwin/shared";
+import { AgentRecord, LedgerEvent, LineageEvent, TraderControl, TraderDecision, type ClaimCheck } from "@darwin/shared";
 import { parseStats, type Stats } from "../lineage.tsx";
 
 // Copied from config/testnet.json.
 export const PARENT = "darwin-desk-s3-5bf212.eth";
-export const TOPICS = { newsLedger: "0.0.11720675", decisions: "0.0.11730786", lineage: "0.0.11730787" };
+export const TOPICS = {
+  flowLedger: "0.0.11730015",
+  controlLedger: "0.0.11730025",
+  decisions: "0.0.11730786",
+  lineage: "0.0.11730787",
+};
 
 export const HASHSCAN = "https://hashscan.io/testnet";
 export const ENS_APP = "https://sepolia.app.ens.domains";
 export const MIRROR = process.env["HEDERA_MIRROR_TESTNET"] ?? "https://testnet.mirrornode.hedera.com";
 const API_URL = process.env["DARWIN_API_URL"] ?? "http://localhost:4021";
+// The deployed API, for links a visitor opens; the page itself reads API_URL.
+export const PUBLIC_API = "https://darwin-api.45.147.46.18.sslip.io";
 
 // A slow source must not hold the page; a missing value renders as its placeholder or is left out.
 const TIMEOUT_MS = 4000;
@@ -27,6 +34,7 @@ async function readApi<T>(path: string, parse: (body: unknown) => T): Promise<T 
 
 export const loadStats = (): Promise<Stats | null> => readApi("/v1/stats", parseStats);
 export const loadTraderControl = () => readApi("/v1/trader/control", (body) => TraderControl.parse(body));
+const loadFleet = () => readApi("/v1/fleet", (body) => AgentRecord.array().parse((body as { agents?: unknown }).agents));
 
 interface TopicMessage<T> {
   seq: number;
@@ -73,6 +81,13 @@ export interface StoryData {
   sale: LedgerEvent | null;
   // stage event cards per chapter, built only from real HCS records
   events: Record<number, StoryEvent[]>;
+  // the trader's last check of the control agent's claim, and the one sale control made to the naive buyer
+  controlCheck: TopicMessage<ClaimCheck> | null;
+  naiveSale: LedgerEvent | null;
+  // GET /v1/fleet: who is alive or retired now, prices and accounts; null when the API did not answer
+  fleet: AgentRecord[] | null;
+  // newest trader decision of any kind: the fleet counts as live while this is recent
+  lastDecisionTs: string | null;
   trader: {
     decision: TopicMessage<TraderDecision> | null;
     swap: TopicMessage<TraderDecision> | null;
@@ -83,20 +98,23 @@ export interface StoryData {
 const short = (name: string) => name.replace(`.${PARENT}`, "");
 
 export async function loadStory(): Promise<StoryData> {
-  const [ledger, decisions, lineage] = await Promise.all([
-    readTopic(TOPICS.newsLedger, LedgerEvent.parse, 5),
+  const [ledger, controlLedger, decisions, lineage] = await Promise.all([
+    readTopic(TOPICS.flowLedger, LedgerEvent.parse, 5),
+    readTopic(TOPICS.controlLedger, LedgerEvent.parse, 2),
     readTopic(TOPICS.decisions, TraderDecision.parse, 6),
     readTopic(TOPICS.lineage, LineageEvent.parse, 1),
   ]);
 
   // Reconciliation re-publishes an intent; the newest MATCH record is a settled sale.
-  const sales = ledger.filter((m) => m.value.direction === "INBOUND_SALE" && m.value.reconciliation === "MATCH");
+  const isSale = (m: TopicMessage<LedgerEvent>) => m.value.direction === "INBOUND_SALE" && m.value.reconciliation === "MATCH";
+  const sales = ledger.filter(isSale);
   const sale = sales[0] ?? null;
   const externalSale = sales.find((m) => m.value.counterparty_type === "EXTERNAL") ?? null;
   const reprice = ledger.find((m) => m.value.action_taken?.startsWith("AUTO_REPRICE")) ?? null;
   const controlFailed =
     decisions.find((m) => m.value.action === "VERIFY_FAILED" && m.value.seller?.startsWith("control.")) ?? null;
-  const retired = lineage.find((m) => m.value.type === "RETIREMENT" && m.value.agent.startsWith("control.")) ?? null;
+  // oldest first: the lineage topic is the order things happened in
+  const retirements = lineage.filter((m) => m.value.type === "RETIREMENT").reverse();
   const born = lineage.find((m) => m.value.type === "BIRTH" && m.value.agent.startsWith("flow-g1.")) ?? null;
 
   const earn: StoryEvent[] = [];
@@ -114,10 +132,10 @@ export async function loadStory(): Promise<StoryData> {
   const prices = reprice?.value.action_taken?.match(/AUTO_REPRICE ([\d.]+) -> ([\d.]+)/);
   if (reprice && prices) {
     earn.push({
-      code: Number(prices[2]) > Number(prices[1]) ? "PRICE_UP" : "PRICE_DOWN",
-      tone: "money",
-      text: `${prices[1]} → ${prices[2]} HBAR`,
-      href: messageUrl(TOPICS.newsLedger, reprice.seq),
+      code: reprice.value.reconciliation === "LOSS_MAKING" ? "LOSS_MAKING" : "REPRICE",
+      tone: "refuse",
+      text: `price ${prices[1]} → ${prices[2]} HBAR · ledger #${reprice.seq}`,
+      href: messageUrl(TOPICS.flowLedger, reprice.seq),
     });
   }
 
@@ -132,17 +150,21 @@ export async function loadStory(): Promise<StoryData> {
       ]
     : [];
 
-  const evolve: StoryEvent[] = [];
-  if (retired) {
-    evolve.push({
-      code: "RETIRED",
-      tone: "muted",
-      text: `${short(retired.value.agent)} · ${retired.value.reason}`,
-      href: messageUrl(TOPICS.lineage, retired.seq),
-    });
-  }
+  // One card per retired agent, linked to its latest retirement record (news has two, see Evolve).
+  const latestRetirement = new Map(retirements.map((m) => [m.value.agent, m]));
+  // An agent reinstated by hand has an older RETIREMENT record but is alive: only /v1/fleet knows.
+  const fleet = await loadFleet();
+  const retired = [...latestRetirement.values()].filter(
+    (m) => fleet === null || fleet.some((agent) => agent.ensName === m.value.agent && agent.status === "retired"),
+  );
+  const evolve: StoryEvent[] = retired.map((m) => ({
+    code: "RETIRED",
+    tone: "muted",
+    text: `${short(m.value.agent)} · ${m.value.reason}`,
+    href: messageUrl(TOPICS.lineage, m.seq),
+  }));
   if (born) {
-    evolve.push({
+    evolve.splice(1, 0, {
       code: "BORN",
       tone: "money",
       text: `${short(born.value.agent)} · generation ${born.value.generation} · parent ${short(born.value.parent ?? "none")}`,
@@ -152,7 +174,12 @@ export async function loadStory(): Promise<StoryData> {
 
   return {
     sale: sale?.value ?? null,
-    events: { 1: earn, 2: verify, 3: evolve },
+    // the stage has room for two cards above the agents' labels: the first retirement and the birth
+    events: { 1: earn, 2: verify, 3: evolve.slice(0, 2) },
+    controlCheck: controlFailed?.value.claimCheck ? { seq: controlFailed.seq, value: controlFailed.value.claimCheck } : null,
+    naiveSale: controlLedger.find((m) => isSale(m) && m.value.tx_id !== null)?.value ?? null,
+    fleet,
+    lastDecisionTs: decisions[0]?.value.ts ?? null,
     trader: {
       decision: decisions.find((m) => m.value.action === "TRADE" || m.value.action === "NO_TRADE") ?? null,
       swap: decisions.find((m) => m.value.action === "TRADE" && m.value.txId !== null) ?? null,

@@ -1,7 +1,7 @@
 import { createEnsPublicClient, listAgents, readEnsEnv, type EnsAgentProfile } from "@darwin/ens";
 import { decodeTopicMessage } from "@darwin/hedera";
 import { AgentRecord, LedgerEvent, LineageEvent, TraderDecision, type Claim } from "@darwin/shared";
-import { Counters, Lineage, parseStats, type Stats } from "./lineage.tsx";
+import { Counters, Lineage, parseStats, type Stats } from "../lineage.tsx";
 
 const HASHSCAN = "https://hashscan.io/testnet";
 const API_URL = process.env["DARWIN_API_URL"] ?? "http://localhost:4021";

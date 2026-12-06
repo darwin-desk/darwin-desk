@@ -19,7 +19,7 @@ export function Hero({ sale }: { sale: LedgerEvent | null }) {
             {sale.agent} earned {sale.settled} HBAR from {sale.counterparty} · {sale.counterparty_type} · {ago}
           </span>
         ) : (
-          <span className="dd-todo">[latest sale from the news ledger]</span>
+          <span className="dd-todo">No settled sale could be read from the flow ledger right now.</span>
         )}
       </div>
       <div className="dd-pills">
