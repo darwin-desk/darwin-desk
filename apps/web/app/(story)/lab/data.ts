@@ -1,14 +1,23 @@
 import lab from "../../../../lab/results/lab-2026-12-05.json";
 
-const LABELS: Record<string, string> = { evolved: "Evolved", static: "Fixed", random: "Random" };
+// What a newborn's genome is in each fleet; the only thing the three fleets differ in (docs/lab.md).
+const FLEETS: Record<string, { fleet: string; newborn: string }> = {
+  evolved: { fleet: "Evolved", newborn: "a newborn gets its parent's genome with one gene mutated" },
+  static: { fleet: "Fixed", newborn: "a newborn copies its parent's genome unchanged" },
+  random: { fleet: "Random", newborn: "a newborn gets a uniform random genome" },
+};
 
-export const fleets = lab.aggregates.map(({ kind, summary }) => ({
-  fleet: LABELS[kind] ?? kind,
+export const fleets = lab.aggregates.map(({ kind, series, summary }) => ({
+  kind,
+  ...(FLEETS[kind] ?? { fleet: kind, newborn: "" }),
   netMean: summary.netLedger.mean,
   ciLow: summary.netLedger.low,
   ciHigh: summary.netLedger.high,
   survivors: summary.alive.mean,
   births: summary.births,
+  series: series.map((p) => ({ t: Date.parse(p.ts), ...p.netLedger })),
+  seedNets: lab.runs.filter((r) => r.kind === kind).map((r) => ({ seed: r.seed, net: r.summary.netLedger })),
+  neutral: lab.sensitivity.summaries.find((s) => s.kind === kind)?.netLedger,
 }));
 
 export const seeds = lab.seeds.length;

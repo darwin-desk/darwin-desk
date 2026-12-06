@@ -688,11 +688,111 @@ body:has(.dd-story) {
     color: var(--dd-text);
   }
   /* same card as the panel tables */
-  & .dd-table {
+  & .dd-table,
+  & .dd-chart {
     border: 1px solid var(--dd-line);
     border-radius: var(--dd-radius-m);
     background: var(--dd-card);
     overflow-x: auto;
+  }
+  & figure {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  & figcaption {
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--dd-muted);
+  }
+  /* one colour per fleet, shared by the legend and every chart */
+  & .is-evolved { --c: var(--dd-proof); }
+  & .is-static { --c: var(--dd-money); }
+  & .is-random { --c: var(--dd-ochre); }
+  & .dd-legend {
+    padding: 0;
+    list-style: none;
+    & li::before {
+      content: "";
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      margin-right: 10px;
+      border-radius: 2px;
+      background: var(--c);
+    }
+  }
+  & .dd-chart {
+    padding: 16px;
+    & svg {
+      display: block;
+      width: 100%;
+      /* below this the axis text is too small to read; the card scrolls instead */
+      min-width: 600px;
+      height: auto;
+      font: 400 11px var(--dd-font-mono);
+    }
+    & text { fill: var(--dd-muted); }
+    & .name {
+      fill: var(--dd-text);
+      font: 500 13px var(--dd-font-body);
+    }
+    & .grid { stroke: var(--dd-line); }
+    & .zero { stroke: var(--dd-muted); }
+    & .line {
+      fill: none;
+      stroke: var(--c);
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    & .band {
+      fill: var(--c);
+      opacity: 0.14;
+    }
+    & .dot {
+      fill: var(--c);
+      stroke: var(--dd-card);
+      stroke-width: 2;
+      &.is-hollow {
+        fill: var(--dd-card);
+        stroke: var(--c);
+      }
+    }
+    & .mean {
+      stroke: var(--dd-text);
+      stroke-width: 2;
+    }
+  }
+  & .dd-loop {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 28px;
+    & li {
+      position: relative;
+      padding: 12px 14px;
+      border: 1px solid var(--dd-line);
+      border-radius: var(--dd-radius-m);
+      background: var(--dd-card);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    & b {
+      display: block;
+      color: var(--dd-text);
+      font: 500 12px var(--dd-font-mono);
+    }
+    & li:not(:last-child)::after {
+      position: absolute;
+      left: calc(100% + 7px);
+      top: calc(50% - 12px);
+      content: "→";
+      content: "→" / "";
+    }
   }
   & table {
     font-size: 14px;
@@ -714,6 +814,15 @@ body:has(.dd-story) {
 @media (max-width: 639px) {
   .dd-story .dd-guide h1 {
     font-size: 36px;
+  }
+  .dd-guide .dd-loop {
+    grid-template-columns: 1fr;
+    & li:not(:last-child)::after {
+      left: 50%;
+      top: calc(100% + 2px);
+      content: "↓";
+      content: "↓" / "";
+    }
   }
 }
 

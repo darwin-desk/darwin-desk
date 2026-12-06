@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Footer } from "../Footer";
 import { formatHbar } from "../format";
 import { Header } from "../Header";
+import { LedgerChart, PriorChart, SeedChart } from "./charts";
 import {
   accuracyRange,
   dataRange,
@@ -39,7 +40,27 @@ export default function LabPage() {
         </p>
 
         <section>
+          <h2>Three fleets</h2>
+          <p>All three start from the live founders. They differ in one thing only: a newborn&apos;s genome.</p>
+          <ul className="dd-legend">
+            {fleets.map((f) => (
+              <li key={f.kind} className={`is-${f.kind}`}>
+                {f.fleet}: {f.newborn}.
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section>
           <h2>Results</h2>
+          <figure>
+            <div className="dd-chart">
+              <LedgerChart />
+            </div>
+            <figcaption>
+              Net ledger in HBAR, external revenue minus costs. Line: mean of {seeds} seeds. Band: 95% CI.
+            </figcaption>
+          </figure>
           <div className="dd-table">
             <table>
               <thead>
@@ -64,6 +85,49 @@ export default function LabPage() {
               </tbody>
             </table>
           </div>
+        </section>
+
+        <section>
+          <h2>Seed by seed</h2>
+          <figure>
+            <div className="dd-chart">
+              <SeedChart />
+            </div>
+            <figcaption>
+              Net ledger at the end of each run, in HBAR. Dot: one seed. Bar: the fleet mean. {negativeSeedsEvolved}/
+              {seeds} evolved runs end below zero.
+            </figcaption>
+          </figure>
+        </section>
+
+        <section>
+          <h2>Where the profit comes from</h2>
+          <ol className="dd-loop">
+            <li>
+              <b>Birth</b> A new seller has no record.
+            </li>
+            <li>
+              <b>Trust</b> The buyer assumes {livePrior} and buys.
+            </li>
+            <li>
+              <b>Record</b> Signals resolve at {accuracyRange} accuracy. Sales fall.
+            </li>
+            <li>
+              <b>Replace</b> The fleet breeds a child. The record resets.
+            </li>
+          </ol>
+          <p>
+            The loop repeats with every birth. Births per run: {fleets.map((f) => `${f.fleet} ${Math.round(f.births)}`).join(" · ")}.
+          </p>
+          <figure>
+            <div className="dd-chart">
+              <PriorChart />
+            </div>
+            <figcaption>
+              Same runs, two buyer priors. Net ledger in HBAR, mean and 95% CI. Filled: the live {livePrior}. Hollow:
+              a neutral {neutralPrior}.
+            </figcaption>
+          </figure>
         </section>
 
         <section>
