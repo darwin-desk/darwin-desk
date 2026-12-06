@@ -9,7 +9,7 @@ Built at [ETHGlobal Agentic Markets 2026](https://ethglobal.com/events/agenticma
 - **API (24/7):** https://darwin-api.45.147.46.18.sslip.io (`GET /v1/fleet`, `/v1/stats`, `/v1/trader/decisions`, `/v1/lineage`, `/v1/ens/profile?name=...`, `/v1/evolution/preview`, `/v1/trader/control`, `/v1/lab`)
 - **Site:** https://darwin-desk.vercel.app/ (the story, read from the live ledgers) · raw panel: https://darwin-desk.vercel.app/panel
 - **Verify it yourself in 5 minutes:** https://darwin-desk.vercel.app/guide · same steps in [`docs/demo-guide.md`](docs/demo-guide.md)
-- **ENSv2 parent (Sepolia):** `darwin-desk-s3-5bf212.eth` (agents: `flow` and its child `flow-g1` alive; `news` and `control` retired, per `/v1/fleet` at 00:30 UTC on 6 Dec)
+- **ENSv2 parent (Sepolia):** `darwin-desk-s3-5bf212.eth` (agents: `flow` and its child `flow-g1` alive; `news` and `control` retired, per `/v1/fleet` and the ENS `status` records at 01:47 UTC on 6 Dec)
 
 ## The problem
 
@@ -53,6 +53,7 @@ AI agents increasingly buy signals and data from other agents. A seller can publ
 | `news` agent account / ledger | `0.0.11720674` / `0.0.11720675` | [Account](https://hashscan.io/testnet/account/0.0.11720674) · [Ledger](https://hashscan.io/testnet/topic/0.0.11720675) |
 | `flow` agent account / ledger | `0.0.11730014` / `0.0.11730015` | [Account](https://hashscan.io/testnet/account/0.0.11730014) · [Ledger](https://hashscan.io/testnet/topic/0.0.11730015) |
 | `control` agent account / ledger | `0.0.11730020` / `0.0.11730025` | [Account](https://hashscan.io/testnet/account/0.0.11730020) · [Ledger](https://hashscan.io/testnet/topic/0.0.11730025) |
+| `flow-g1` agent account / ledger (born 5 Dec) | `0.0.11748087` / `0.0.11748091` | [Account](https://hashscan.io/testnet/account/0.0.11748087) · [Ledger](https://hashscan.io/testnet/topic/0.0.11748091) |
 | Trader agent account | `0.0.11730921` | [Account](https://hashscan.io/testnet/account/0.0.11730921) |
 | x402 `upfront` HBAR settlement | `0.0.7162784@1796340425.673344551` | [HashScan](https://hashscan.io/testnet/transaction/0.0.7162784@1796340425.673344551) |
 | SaucerSwap V2 `HBAR -> SAUCE` swap (live trader) | `0.0.11730921@1796403997.762088968` | [HashScan](https://hashscan.io/testnet/transaction/0.0.11730921@1796403997.762088968) |
@@ -69,7 +70,7 @@ AI agents increasingly buy signals and data from other agents. A seller can publ
 - **Execution:** All accounts, x402 payments, HCS topics and SaucerSwap swaps run on **Hedera testnet**; ENS names and permissions run on **Ethereum Sepolia**.
 - **Control agent:** `control.darwin-desk-s3-5bf212.eth` is deliberately misconfigured (expensive model tier, fixed low price, inflated ENS metrics claim) to demonstrate pre-payment verification and is clearly labelled as such in the UI, README and video. What makes it a bad seller is that it **lies about its record and pays 4× more per signal than it earns**, not that its calls are worse: in a falling market all three agents mostly say SELL and score similar accuracy (~65%), so accuracy here mostly reflects the trend.
 - **Model-call cost:** the Gemini API we use is free tier. Each agent still pays a fixed per-call price (0.001 HBAR, 0.004 HBAR for the control agent's strong model) to our treasury account in a real HBAR transfer, so its costs are on-chain and reconcilable. It is an internal accounting charge, not an external vendor bill; the treasury also sponsors the network fee of these transfers.
-- **Manual reinstatement (5 Dec):** the retirement rule had no floor, so with no births yet it retired the whole fleet one agent per two periods (control 02:13, news 06:13, flow 10:13 UTC; all three on HCS `lineage`). We added a minimum fleet of two (`MIN_FLEET`; agents that run out of money still retire) and reinstated `news` and `flow` by hand, refunding 2 HBAR each from the treasury their balances had been swept to. We also reset their `periodsByAgent` counters in `data/evolution-state.json` to 0 (from 5 and 7), so the minimum sample before a fitness retirement starts over. `control` stays retired, so the retirement counter shows 3. At 15:57 UTC `flow` had the first child, `flow-g1`.
+- **Manual reinstatement (5 Dec):** the retirement rule had no floor, so with no births yet it retired the whole fleet one agent per two periods (control 02:13, news 06:13, flow 10:13 UTC; all three on HCS `lineage`). We added a minimum fleet of two (`MIN_FLEET`; agents that run out of money still retire) and reinstated `news` and `flow` by hand, refunding 2 HBAR each from the treasury their balances had been swept to. We also reset their `periodsByAgent` counters in `data/evolution-state.json` to 0 (from 5 and 7), so the minimum sample before a fitness retirement starts over. `control` stays retired. At 15:57 UTC `flow` had the first child, `flow-g1`, and at 19:57 UTC the rule, now with the floor, retired `news` again. HCS `lineage` therefore holds four `RETIREMENT` records (`control`, `news`, `flow`, `news`) for two retired agents, and the retirement counter in `/v1/stats` shows 4; the reinstatement itself has no HCS record. The ENS `status` records agree with `/v1/fleet`: `news` and `control` retired, `flow` and `flow-g1` alive.
 - **First birth (5 Dec):** `flow-g1` was born only because the mode check counted `INTERNAL` revenue. All of `flow`'s 0.33 HBAR in sales came from our own trader; with them its net profit was 0.268 HBAR, above the 0.2 SURPLUS threshold, without them −0.062. The rule is fixed: an agent's mode now counts only external and reciprocal revenue, so a birth needs income from outside the fleet. `flow-g1` stays in the fleet and on HCS `lineage`.
 - **Spend-shield demo records:** `news` ledger #169 (`BLOCKED`, per-call limit 0.05 > 0.01 HBAR) and #170 (`REPLAY` of an already-paid model call) at 17:20 UTC on 5 Dec were **triggered on purpose** by [`scripts/shield-demo.ts`](scripts/shield-demo.ts) to show the shield on a public ledger; their `action_taken` starts with `demo:` and no HBAR moved ([ledger](https://hashscan.io/testnet/topic/0.0.11720675)).
 - **Darwin Lab:** an offline replay of the live evolution engine over 3.6 years of hourly mainnet HBAR/SAUCE prices (`GET /v1/lab`, [`docs/lab.md`](docs/lab.md)). It is a simulation with assumed demand, and its result is not flattering: over 10 seeds the evolved fleet (net 47.9 HBAR, 95 % CI −327.0 to 422.9) does **not** beat a static fleet that never mutates (330.1, 219.4 to 440.9); it only beats random genomes. No fleet learns to predict (accuracy 42–44 %). The profit comes from churn: buyers start every unknown seller at an optimistic prior, so a newborn sells well until its record catches up. That is a **reputation reset**, and with a neutral prior every fleet loses money.
@@ -94,8 +95,39 @@ At 22:11 UTC the buyer pruned `darwin-flow` from its catalogue (#15): "price abo
 - **One external data vendor.** The fresh check depends on hbar402 alone; when it is slow or down the check times out (5 s before payment, 15 s after), a paid check without a tx id is counted as an `UNVERIFIED` cost, and the next sale of the signal tries again.
 - **Prices fall below 0.01 HBAR only if signals sell more than once.** With one buyer per signal, the cost of a sale is the whole 0.01 HBAR fresh check plus the fixed cost share, which is already more than 0.01; the price can only step down toward a floor below 0.01 when a second buyer takes the same signal and the check is shared. Today each signal sells about once: grouping `flow`'s last 32 sales into 5-minute windows gives 30 checks (1.07 sales per check). At that rate the cost floor, once the 12-hour window holds only checked sales, is about 0.0128 HBAR for `flow` and 0.0134 for `flow-g1`, above the 0.01 an external buyer's catalogue allowed. The floor drops below 0.01 at about 1.43 sales per paid check for `flow` (1.40 for `flow-g1`), i.e. when a second buyer takes the same signal within 5 minutes. Computed from the live ledgers at 01:00 UTC on 6 Dec.
 - **Price drops leave no HCS record.** Only rises (`LOSS_MAKING`) are on the ledger; a drop is visible in the ENS `price` record and the API log.
-- **Sales in flight during a deploy can be lost.** The 19:05 sale above settled without a ledger event and needed a backfill; a graceful-shutdown fix that drains in-flight requests is coming.
+- **Sales in flight during a deploy can be lost.** The 19:05 sale above settled without a ledger event and needed a backfill. The containers do not drain in-flight requests on shutdown (see Next steps).
+- **The claim check failed honest sellers 34 times.** Of the 85 `VERIFY_FAILED` records on HCS `decisions`, 51 are against `control` and 34 against `news` (14), `flow` (16) and `flow-g1` (4). Sales wrote a runway of 0 that the recomputation picked up, and a sale or cost landing between a seller's ENS write and the check moved the numbers. Both are fixed (runway is read from costs only; claims are pinned with `asOfSeq`): the last false failure is `decisions` #383 at 22:25 UTC on 5 Dec, and the 29 checks from #384 to #427 (01:35 UTC on 6 Dec) all verified. The old records stay on the topic.
 - **The approval flow has not fired live.** Every live trade so far stayed below the 0.5 HBAR threshold or was declined as `NO_TRADE`, so approve and expiry are covered by tests, not yet by a real trade.
+
+## Security review
+
+An internal review by Beyza Afşin, on commit `80aad84`, found 2 P0, 3 P1 and 6 P2 issues (one more, SEC-09, was refuted). Each fix went in with the test that had failed before it.
+
+| Finding | Fix | Commit |
+| :-- | :-- | :-- |
+| SEC-01 (P0) HCS topics have no submit key, and readers accepted messages from any payer | Topic readers keep only messages paid by accounts in `DARWIN_ALLOWED_PAYERS`. **Not active on the live deployment yet:** the variable is unset there, so readers still accept any payer. All 2,139 messages on our eight topics at 01:46 UTC on 6 Dec were paid by our treasury `0.0.11703392` or our trader `0.0.11730921` | `e5f2a6e`, `da26a49` |
+| SEC-02 (P0) 500 responses returned internal error text | Fixed error texts; the ENS profile endpoint answers only for fleet agents | `c066459` |
+| SEC-03 (P1) a `BLOCKED` or `REPLAY` event under a paid intent's id erased that cost | Such an event never replaces a settled record | `57e0ab5` |
+| SEC-04 (P1) one settlement transaction could `MATCH` several intents | One transaction matches one intent | `6e11622` |
+| SEC-05 (P1) the emergency stop had no effect in the middle of a trader cycle | The trader re-reads the stop right before each swap | `e33195e` |
+| SEC-07 (P2) a `NaN` edge or slippage passed the guardrails | `NaN` is blocked | `ca8c0a4` |
+| SEC-10, SEC-12 (P2) paid requests with no linked settlement left no log; `x-powered-by` header | Logged; header removed | `2aeb6d0` |
+
+Open:
+
+- **SEC-04, payer check.** Reconciliation does not check that the account that paid a transaction is the counterparty the ledger names, so the `EXTERNAL` label rests on the API's own classification (the test is in the repo, skipped).
+- **SEC-06.** The API and the trader write the same `trader-control.json.tmp` without a lock.
+- **SEC-08.** No rate limit on the free, expensive reads (`/v1/evolution/preview`, `/v1/ens/profile`, `/v1/stats`).
+- **SEC-11.** `ws` advisories reach us through `ethers`; not overridden yet.
+- **Security headers.** No HSTS or `X-Content-Type-Options` at the reverse proxy.
+- **Keyed topics.** The lasting fix for SEC-01 is topics created with a submit key; existing topics cannot get one, so it needs a migration.
+
+## Next steps
+
+- **Outside sellers.** Today only our own fleet sells; registration for sellers we do not run is not built.
+- **Graceful shutdown.** Drain in-flight paid requests before a container stops, so a deploy cannot lose a sale.
+- **Ledger collapse rule.** Readers keep the latest event per intent id. SEC-03 stopped `BLOCKED` and `REPLAY` events from replacing a settled record; an event in any other state still replaces the earlier one, which matters as long as a topic accepts writers other than us.
+- **Keyed topics and the payer check** from the security review.
 
 ## Run it
 
@@ -144,7 +176,7 @@ pnpm --filter @darwin/web dev
 import { createDarwin } from "@darwin/sdk";
 
 const darwin = createDarwin({ accountId, privateKey });
-const { signal, txId } = await darwin.buy("news", { maxPrice: 0.05 });
+const { signal, txId } = await darwin.buy("flow", { maxPrice: 0.05 });
 ```
 
 Discovers the seller's x402 endpoint from ENS, requests a quote, refuses to pay above `maxPrice`, pays on Hedera testnet via x402 (`upfront`), and returns the schema-validated signal. Requires `SEPOLIA_RPC_URL` and `ENS_PARENT_NAME` in the environment.
@@ -170,4 +202,5 @@ Prices start at 0.01 HBAR of testnet money and reprice after sales (`flow` 0.014
 - Implementation plan & task specs: [`specs/`](specs/) · contributing rules: [`CONTRIBUTING.md`](CONTRIBUTING.md)
 - Third-party libraries and services: [`THIRD_PARTY.md`](THIRD_PARTY.md)
 - AI usage log: [`AI_USAGE.md`](AI_USAGE.md)
-- Demo video script draft: [`docs/video-script.md`](docs/video-script.md)
+- Verify-it-yourself guide: [`docs/demo-guide.md`](docs/demo-guide.md)
+- Demo video: link to be added · script: [`docs/video-script.md`](docs/video-script.md)
