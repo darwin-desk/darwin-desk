@@ -31,8 +31,8 @@
   background: var(--dd-bg);
   color: var(--dd-text);
   scroll-behavior: smooth;
-  /* keeps anchored sections clear of the sticky header */
-  scroll-padding-top: 72px;
+  /* keeps anchored sections clear of the sticky header; Stage.tsx sets --dd-header-h */
+  scroll-padding-top: calc(var(--dd-header-h, 62px) + 10px);
 }
 
 body:has(.dd-story) {
@@ -106,10 +106,6 @@ body:has(.dd-story) {
 @media (max-width: 639px) {
   .dd-story nav {
     display: none;
-  }
-  /* the header wraps to two rows here */
-  :root:has(.dd-story) {
-    scroll-padding-top: 112px;
   }
 }
 .dd-right {
@@ -312,7 +308,7 @@ body:has(.dd-story) {
   min-width: 0;
   align-self: flex-start;
   position: sticky;
-  top: 84px;
+  top: calc(var(--dd-header-h, 62px) + 22px);
   padding: 24px 0;
 }
 .dd-stage {
@@ -334,6 +330,10 @@ body:has(.dd-story) {
   justify-content: space-between;
   align-items: center;
   z-index: 2;
+}
+.dd-canvas {
+  position: absolute;
+  inset: 0;
 }
 .dd-stage[data-ring="proof"] { --dd-ring: var(--dd-ring-proof); }
 .dd-stage[data-ring="refuse"] { --dd-ring: var(--dd-ring-refuse); }
@@ -481,6 +481,67 @@ body:has(.dd-story) {
     repeating-radial-gradient(circle at 75% 72%, rgba(var(--dd-ring), 0) 0 26px, rgba(var(--dd-ring), 0.10) 26px 27px);
   animation: dd-pan 14s ease-in-out infinite;
   pointer-events: none;
+}
+
+/* Below 1068px the two columns stack. The stage then sits above the story, stuck under the header,
+   with a shorter canvas, smaller agents and its event cards below the canvas instead of over it. */
+@media (max-width: 1067px) {
+  :root:has(.dd-story) {
+    scroll-padding-top: calc(var(--dd-header-h, 104px) + var(--dd-side-h, 380px) + 10px);
+  }
+  .dd-side {
+    order: -1;
+    flex-basis: 100%;
+    top: var(--dd-header-h, 104px);
+    z-index: 4;
+    padding: 8px 0;
+    background: var(--dd-bg);
+  }
+  .dd-stage {
+    height: auto;
+  }
+  .dd-stage-top {
+    position: static;
+    padding: 10px 12px 0;
+  }
+  .dd-canvas {
+    position: relative;
+    height: 280px;
+    overflow: hidden;
+  }
+  .dd-node {
+    /* one transform list: the separate scale property would apply around the unshifted box and pull
+       the agent off its edge endpoints */
+    transform: translate(-50%, -50%) scale(0.6);
+  }
+  .dd-stage-badge {
+    font-size: 11px;
+    /* bottom-right corner of the canvas, the one area no agent or label reaches at this size */
+    inset: auto 12px 10px auto;
+    transform: none;
+  }
+  .dd-events {
+    position: static;
+    padding: 0 12px 12px;
+    /* room for two one-line cards, so the stuck stage keeps one height across chapters */
+    min-height: 70px;
+    justify-content: flex-end;
+  }
+  .dd-ev {
+    font-size: 11px;
+  }
+  .dd-ev span {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+/* chapter buttons are a presenter control; on phones scrolling drives the stage */
+@media (max-width: 639px) {
+  .dd-tabs {
+    display: none;
+  }
 }
 
 /* ---------- agent ---------- */
