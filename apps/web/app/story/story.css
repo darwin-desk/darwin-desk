@@ -107,6 +107,10 @@ body:has(.dd-story) {
   .dd-story nav {
     display: none;
   }
+  /* the header wraps to two rows here */
+  :root:has(.dd-story) {
+    scroll-padding-top: 112px;
+  }
 }
 .dd-right {
   display: flex;
@@ -379,6 +383,8 @@ body:has(.dd-story) {
   height: 80px;
   border-radius: 50%;
   border: 2px solid var(--dd-money);
+  /* keeps the ring centred on flow-g1 when reduced motion removes the animation */
+  transform: translate(-50%, -50%);
   animation: dd-ripple 2.4s ease-out infinite;
 }
 .dd-node {
@@ -408,7 +414,8 @@ body:has(.dd-story) {
   position: absolute;
   left: 64%;
   top: 64%;
-  transform: translate(-50%, -160%);
+  /* below the refusal point, clear of the inspector's label */
+  transform: translate(-50%, 60%);
   padding: 6px 10px;
   border-radius: var(--dd-radius-s);
   background: var(--dd-refuse-bg);
@@ -516,5 +523,9 @@ body:has(.dd-story) {
   .dd-story *::after {
     animation: none !important;
     transition: none !important;
+  }
+  /* payment dots only have a position inside their animation */
+  .dd-dot {
+    display: none;
   }
 }
