@@ -14,6 +14,16 @@ export function readHederaEnv(env: Record<string, string | undefined> = process.
   return { operatorId, operatorKey, mirrorUrl };
 }
 
+// SEC-01: topics have no submit key, so anyone can publish to them. Readers keep
+// only messages paid by these accounts; null (variable unset) means no filter.
+export function readAllowedPayers(env: Record<string, string | undefined> = process.env): ReadonlySet<string> | null {
+  const list = (env["DARWIN_ALLOWED_PAYERS"] ?? "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter((id) => id !== "");
+  return list.length === 0 ? null : new Set(list);
+}
+
 export function createHederaClient(env: HederaEnv): Client {
   return Client.forTestnet().setOperator(AccountId.fromString(env.operatorId), PrivateKey.fromStringECDSA(env.operatorKey));
 }

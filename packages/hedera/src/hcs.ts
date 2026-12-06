@@ -1,4 +1,5 @@
 import { Status, TopicCreateTransaction, TopicMessageSubmitTransaction, type Client } from "@hiero-ledger/sdk";
+import { readAllowedPayers } from "./client.ts";
 
 export async function createTopic(client: Client, memo: string): Promise<string> {
   const created = await new TopicCreateTransaction().setTopicMemo(memo).execute(client);
@@ -28,6 +29,8 @@ export async function publishJson(
 export interface TopicMessage<T> {
   sequenceNumber: number;
   consensusTimestamp: string;
+  /** The account that paid for the message; it is the only proof of who wrote it. */
+  payerAccountId?: string;
   value: T;
 }
 
@@ -36,7 +39,7 @@ export function decodeTopicMessage<T>(base64: string, parse: (input: unknown) =>
 }
 
 interface MirrorMessagesResponse {
-  messages?: { sequence_number?: unknown; message?: unknown; consensus_timestamp?: unknown }[];
+  messages?: { sequence_number?: unknown; message?: unknown; consensus_timestamp?: unknown; payer_account_id?: unknown }[];
 }
 
 export async function readTopicJson<T>(
@@ -59,6 +62,7 @@ export async function readTopicJson<T>(
       messages.push({
         sequenceNumber: Number(message.sequence_number),
         consensusTimestamp: String(message.consensus_timestamp),
+        payerAccountId: String(message.payer_account_id),
         value: decodeTopicMessage(String(message.message), parse),
       });
     } catch (error) {
@@ -68,4 +72,28 @@ export async function readTopicJson<T>(
     }
   }
   return messages;
+}
+
+let warnedNoFilter = false;
+
+// Drops messages from payers outside DARWIN_ALLOWED_PAYERS. Readers apply it to
+// each page after paging on the raw page: filtering inside readTopicJson would
+// shorten pages, and loops that stop on a short page would stop early.
+export function fromAllowedPayers<T>(
+  topicId: string,
+  messages: readonly TopicMessage<T>[],
+  allowed: ReadonlySet<string> | null = readAllowedPayers(),
+): TopicMessage<T>[] {
+  if (allowed === null) {
+    if (!warnedNoFilter) {
+      warnedNoFilter = true;
+      console.warn("DARWIN_ALLOWED_PAYERS is not set: topic messages from any payer are accepted");
+    }
+    return [...messages];
+  }
+  const kept = messages.filter((message) => message.payerAccountId !== undefined && allowed.has(message.payerAccountId));
+  if (kept.length < messages.length) {
+    console.warn(`topic ${topicId}: dropped ${messages.length - kept.length} message(s) from payers outside DARWIN_ALLOWED_PAYERS`);
+  }
+  return kept;
 }
