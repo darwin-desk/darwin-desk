@@ -4,6 +4,7 @@ import { AgentRecord, ClaimCheck } from "@darwin/shared";
 import { ENS_APP, HASHSCAN, messageUrl as message, PARENT, PUBLIC_API, TOPICS } from "../data";
 import { Footer } from "../Footer";
 import { Header } from "../Header";
+import { Hbar } from "../Hbar";
 
 export const metadata: Metadata = {
   title: "Darwin Desk — verify it yourself in 5 minutes",
@@ -83,7 +84,7 @@ export default async function GuidePage() {
                     {status.get(name) === "retired" && <> <span className="badge dd-kick">retired</span></>}
                   </span>
                   <span>
-                    claims {Number(check.claimed.netPnl.toFixed(4))} HBAR · ledger says {Number(check.recomputed.netPnl.toFixed(4))} HBAR
+                    claims <Hbar value={check.claimed.netPnl} /> · ledger says <Hbar value={check.recomputed.netPnl} />
                   </span>
                   <span className={`dd-kick ${check.status === "VERIFIED" ? "is-money" : "is-refuse"}`}>{check.status}</span>
                   <Out href={`${PUBLIC_API}/v1/ens/profile?name=${name}`}>raw</Out>

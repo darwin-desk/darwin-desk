@@ -1,6 +1,8 @@
+import type { ReactNode } from "react";
 import type { EnsAgentProfile } from "@darwin/ens";
 import type { LineageEvent } from "@darwin/shared";
 import { Count } from "./(story)/Count";
+import { Hbar } from "./(story)/Hbar";
 
 // GET /v1/stats; a field is null when the API could not read its source.
 export interface Stats {
@@ -44,7 +46,6 @@ export function parseStats(value: unknown): Stats {
   return body as unknown as Stats;
 }
 
-const show = (n: number | null, digits = 0) => (n === null ? "—" : n.toFixed(digits));
 
 export function Counters({ stats }: { stats: Stats | string }) {
   if (typeof stats === "string") {
@@ -56,10 +57,10 @@ export function Counters({ stats }: { stats: Stats | string }) {
     );
   }
   // Whole numbers count to their new value after a refresh; HBAR amounts and pairs stay plain text.
-  const counters: [string, number | string | null][] = [
+  const counters: [string, number | string | null | ReactNode][] = [
     ["Sales", stats.sales],
-    ["External revenue", `${show(stats.externalRevenue, 3)} HBAR`],
-    ["Internal revenue", `${show(stats.internalRevenue, 3)} HBAR`],
+    ["External revenue", stats.externalRevenue === null ? null : <Hbar key="ext" value={stats.externalRevenue} />],
+    ["Internal revenue", stats.internalRevenue === null ? null : <Hbar key="int" value={stats.internalRevenue} />],
     ["External counterparties", stats.externalCounterparties],
     ["VERIFY_FAILED · control", stats.verifyFailedControl],
     [

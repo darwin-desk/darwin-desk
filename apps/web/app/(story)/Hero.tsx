@@ -1,4 +1,5 @@
 import type { LedgerEvent } from "@darwin/shared";
+import { Hbar } from "./Hbar";
 
 export function Hero({ sale }: { sale: LedgerEvent | null }) {
   const minutes = sale ? Math.max(0, Math.round((Date.now() - Date.parse(sale.ts)) / 60_000)) : 0;
@@ -16,7 +17,7 @@ export function Hero({ sale }: { sale: LedgerEvent | null }) {
         <span className="dd-live" />
         {sale ? (
           <span>
-            {sale.agent} earned {Number(sale.settled.toFixed(4))} HBAR from {sale.counterparty} · {sale.counterparty_type} · {ago}
+            {sale.agent} earned <Hbar value={sale.settled} kind="price" /> from {sale.counterparty} · {sale.counterparty_type} · {ago}
           </span>
         ) : (
           <span className="dd-todo">No settled sale could be read from the flow ledger right now.</span>

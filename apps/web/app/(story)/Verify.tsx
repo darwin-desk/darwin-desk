@@ -1,5 +1,6 @@
 import type { ClaimCheck, LedgerEvent } from "@darwin/shared";
 import { HASHSCAN, messageUrl, TOPICS } from "./data";
+import { Hbar } from "./Hbar";
 
 export function Verify({ check, naiveSale }: { check: { seq: number; value: ClaimCheck } | null; naiveSale: LedgerEvent | null }) {
   return (
@@ -14,11 +15,15 @@ export function Verify({ check, naiveSale }: { check: { seq: number; value: Clai
         <div className="dd-two">
           <div className="dd-box">
             <small>control claimed in ENS · net profit</small>
-            <b>{check.value.claimed.netPnl} HBAR</b>
+            <b>
+              <Hbar value={check.value.claimed.netPnl} />
+            </b>
           </div>
           <div className="dd-box">
             <small>Recomputed from its HCS ledger</small>
-            <b className="is-refuse">{check.value.recomputed.netPnl} HBAR</b>
+            <b className="is-refuse">
+              <Hbar value={check.value.recomputed.netPnl} />
+            </b>
             <a href={messageUrl(TOPICS.decisions, check.seq)} target="_blank" rel="noreferrer">
               decisions #{check.seq} on the mirror node ↗
             </a>
@@ -31,7 +36,9 @@ export function Verify({ check, naiveSale }: { check: { seq: number; value: Clai
         {naiveSale?.tx_id && (
           <div className="dd-box">
             <small>Naive buyer paid control</small>
-            <b>{naiveSale.settled} HBAR</b>
+            <b>
+              <Hbar value={naiveSale.settled} />
+            </b>
             <a href={`${HASHSCAN}/transaction/${naiveSale.tx_id}`} target="_blank" rel="noreferrer">
               payment on HashScan ↗
             </a>

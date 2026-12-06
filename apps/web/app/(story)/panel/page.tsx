@@ -6,6 +6,8 @@ import { Counters, Lineage, parseStats, type Stats } from "../../lineage.tsx";
 import { Footer } from "../Footer";
 import { Header } from "../Header";
 import { TOPICS } from "../data";
+import { formatHbar } from "../format";
+import { Hbar } from "../Hbar";
 import { AutoRefresh } from "./AutoRefresh";
 import { LiveHabitat, type HabitatEvent } from "./LiveHabitat";
 
@@ -119,10 +121,8 @@ function TxLink({ txId }: { txId: string | null }) {
   );
 }
 
-// Three decimals: per-signal prices are thousandths of an HBAR.
-const hbar = (n: number) => `${n > 0 ? "+" : ""}${n.toFixed(3)} HBAR`;
 const pct = (n: number) => `${Math.round(n * 100)}%`;
-const claimText = (c: Claim) => `net ${hbar(c.netPnl)}, accuracy ${pct(c.accuracy)}`;
+const claimText = (c: Claim) => `net ${formatHbar(c.netPnl, "amount", { signed: true })}, accuracy ${pct(c.accuracy)}`;
 
 // Darwin side: the trader's latest VERIFY_FAILED decision against the control agent. Naive side: the
 // latest sale on that seller's ledger; the Darwin trader never paid it, so the payer is a buyer that did not verify.
@@ -160,7 +160,9 @@ function Scene({ failed, naiveSale }: { failed: TraderDecision | null | string; 
             <dd className="muted">not checked</dd>
             <dt>Paid</dt>
             {naiveSale ? (
-              <dd className="bad">{naiveSale.settled} HBAR</dd>
+              <dd className="bad">
+                <Hbar value={naiveSale.settled} />
+              </dd>
             ) : (
               <dd className="muted">no sale on the seller's ledger yet</dd>
             )}
@@ -223,7 +225,9 @@ function Fleet({ fleet }: { fleet: AgentRecord[] | string }) {
               <td>{agent.role === "control" ? <span className="badge bad">control (misconfigured)</span> : agent.role}</td>
               <td>{agent.status}</td>
               <td>{agent.mode}</td>
-              <td>{Number(agent.price.toFixed(4))} HBAR</td>
+              <td>
+                <Hbar value={agent.price} kind="price" />
+              </td>
               <td>{agent.generation}</td>
               <td>
                 <a href={`${HASHSCAN}/account/${agent.hederaAccountId}`} target="_blank" rel="noreferrer" className="mono">
@@ -281,8 +285,12 @@ function Ledger({ ensName, topicId, events }: AgentLedger) {
                     <> <span className="badge">internal accounting</span></>
                   )}
                 </td>
-                <td>{e.settled.toFixed(3)}</td>
-                <td className={e.net_margin < 0 ? "bad" : "good"}>{e.net_margin.toFixed(3)}</td>
+                <td>
+                  <Hbar value={e.settled} unit={false} />
+                </td>
+                <td className={e.net_margin < 0 ? "bad" : "good"}>
+                  <Hbar value={e.net_margin} unit={false} />
+                </td>
                 <td>
                   {e.reconciliation}
                   {e.action_taken && <div className="muted">{e.action_taken}</div>}
@@ -312,7 +320,7 @@ function habitatEvents(ledgers: AgentLedger[] | string, lineage: LineageEvent[] 
         kind: sale ? (e.counterparty_type === "EXTERNAL" ? "external-sale" : "internal-sale") : "cost",
         agent: label(ledger.ensName),
         ts: e.ts,
-        amount: `${sale ? "+" : "−"}${e.settled.toFixed(3)} HBAR`,
+        amount: formatHbar(sale ? e.settled : -e.settled, sale ? "price" : "amount", { signed: true }),
         detail: `${sale ? `from ${e.counterparty} ${e.counterparty_type}` : (e.action_taken ?? `to ${e.counterparty}`)} · ${e.reconciliation}`,
         href: e.tx_id ? `${HASHSCAN}/transaction/${e.tx_id}` : ledger.topicId ? `${HASHSCAN}/topic/${ledger.topicId}` : null,
       };

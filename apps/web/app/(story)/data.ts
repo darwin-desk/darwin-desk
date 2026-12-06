@@ -1,6 +1,7 @@
 import { decodeTopicMessage } from "@darwin/hedera";
 import { AgentRecord, LedgerEvent, LineageEvent, TraderControl, TraderDecision, type ClaimCheck } from "@darwin/shared";
 import { parseStats, type Stats } from "../lineage.tsx";
+import { formatHbar } from "./format";
 
 // Copied from config/testnet.json.
 export const PARENT = "darwin-desk-s3-5bf212.eth";
@@ -124,7 +125,7 @@ export async function loadStory(): Promise<StoryData> {
     earn.push({
       code: "SALE",
       tone: "money",
-      text: `+${Number(s.settled.toFixed(4))} HBAR from ${s.counterparty} · ${s.counterparty_type}`,
+      text: `${formatHbar(s.settled, "price", { signed: true })} from ${s.counterparty} · ${s.counterparty_type}`,
       href: `${HASHSCAN}/transaction/${s.tx_id}`,
     });
   }
@@ -134,7 +135,7 @@ export async function loadStory(): Promise<StoryData> {
     earn.push({
       code: reprice.value.reconciliation === "LOSS_MAKING" ? "LOSS_MAKING" : "REPRICE",
       tone: "refuse",
-      text: `price ${prices[1]} → ${prices[2]} HBAR · ledger #${reprice.seq}`,
+      text: `price ${formatHbar(Number(prices[1]), "price", { unit: false })} → ${formatHbar(Number(prices[2]), "price")} · ledger #${reprice.seq}`,
       href: messageUrl(TOPICS.flowLedger, reprice.seq),
     });
   }

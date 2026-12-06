@@ -1,4 +1,5 @@
 import type { AgentRecord } from "@darwin/shared";
+import { Hbar } from "./Hbar";
 
 export function Buy({ sellers }: { sellers: AgentRecord[] }) {
   return (
@@ -15,7 +16,7 @@ const { signal, txId } = await darwin.buy("flow", { maxPrice: 0.05 });`}</pre>
           {sellers.map((seller) => (
             <div key={seller.name}>
               <span>{seller.ensName}</span>
-              <span>{Number(seller.price.toFixed(4))} HBAR</span>
+              <Hbar value={seller.price} kind="price" />
             </div>
           ))}
         </div>
