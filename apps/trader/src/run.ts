@@ -9,6 +9,7 @@ import {
   createAgentAccount,
   createHederaClient,
   createTopic,
+  fromAllowedPayers,
   getSaucePriceSeries,
   publishJson,
   readHederaEnv,
@@ -184,7 +185,7 @@ async function readAllResolutions(mirrorUrl: string, topicId: string): Promise<R
       afterSequence,
       limit: 100,
     });
-    resolutions.push(...page.map((message) => message.value));
+    resolutions.push(...fromAllowedPayers(topicId, page).map((message) => message.value));
     if (page.length < 100) return resolutions;
     const last = page[page.length - 1];
     if (!last || last.sequenceNumber === afterSequence) return resolutions;

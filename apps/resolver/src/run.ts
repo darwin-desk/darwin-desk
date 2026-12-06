@@ -10,6 +10,7 @@ import {
   MAINNET_MIRROR,
   createHederaClient,
   createTopic,
+  fromAllowedPayers,
   getSaucePrice,
   publishJson,
   readHederaEnv,
@@ -79,7 +80,7 @@ async function readAllMessages<T>(
   for (;;) {
     const page = await readTopicJson(mirrorUrl, topicId, parse, { afterSequence });
     if (page.length === 0) return messages;
-    messages.push(...page);
+    messages.push(...fromAllowedPayers(topicId, page));
     afterSequence = page[page.length - 1].sequenceNumber;
   }
 }

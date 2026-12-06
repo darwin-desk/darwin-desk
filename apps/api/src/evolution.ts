@@ -14,7 +14,7 @@ import {
   writeTextRecord,
   writeTreasuryRecords,
 } from "@darwin/ens";
-import { createAgentAccount, getBalanceHbar, readTopicJson, type AgentKeys } from "@darwin/hedera";
+import { createAgentAccount, fromAllowedPayers, getBalanceHbar, readTopicJson, type AgentKeys } from "@darwin/hedera";
 import {
   executeEvolutionCycle,
   FLEET_CAP,
@@ -113,7 +113,7 @@ async function readAllTopicValues<T>(mirrorUrl: string, topicId: string, parse: 
   let afterSequence: number | undefined;
   for (;;) {
     const page = await readTopicJson(mirrorUrl, topicId, parse, { afterSequence, limit: 100 });
-    for (const message of page) values.push(message.value);
+    for (const message of fromAllowedPayers(topicId, page)) values.push(message.value);
     if (page.length < 100) break;
     const last = page[page.length - 1]!;
     if (last.sequenceNumber === afterSequence) break;

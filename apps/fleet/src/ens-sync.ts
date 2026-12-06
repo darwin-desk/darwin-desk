@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflatedClaimForControl } from "./control.ts";
-import { readTopicJson, type TopicMessage } from "@darwin/hedera";
+import { fromAllowedPayers, readTopicJson, type TopicMessage } from "@darwin/hedera";
 import {
   AgentRecord,
   LedgerEvent,
@@ -127,7 +127,7 @@ async function readAllTopic<T>(
   let afterSequence: number | undefined;
   for (;;) {
     const page = await readTopicJson(mirrorUrl, topicId, parse, { afterSequence, limit: 100 });
-    items.push(...page);
+    items.push(...fromAllowedPayers(topicId, page));
     if (page.length < 100) return items;
     const last = page[page.length - 1];
     if (!last || last.sequenceNumber === afterSequence) return items;

@@ -3,7 +3,14 @@
 // PENDING/QUOTE_STALE/COST_OVERRUN/UNVERIFIED -> MATCH | MISMATCH | UNVERIFIED,
 // appends changed states to HCS, and trips fail-closed on outbound spend on MISMATCH.
 
-import { getTransaction, hbarReceivedBy, publishJson, readTopicJson, type MirrorTransaction } from "@darwin/hedera";
+import {
+  fromAllowedPayers,
+  getTransaction,
+  hbarReceivedBy,
+  publishJson,
+  readTopicJson,
+  type MirrorTransaction,
+} from "@darwin/hedera";
 import { LedgerEvent, type LedgerEvent as LedgerEventType, type Reconciliation } from "@darwin/shared";
 import { latestByIntent } from "./economics.ts";
 import { reconcile, shouldFailClosed, type MirrorObservation } from "./reconcile.ts";
@@ -72,7 +79,7 @@ export async function readAllLedgerEvents(mirrorUrl: string, topicId: string, pa
       afterSequence,
       limit: pageSize,
     });
-    for (const msg of page) events.push(msg.value);
+    for (const msg of fromAllowedPayers(topicId, page)) events.push(msg.value);
     if (page.length < pageSize) break;
     const last = page[page.length - 1];
     if (!last || last.sequenceNumber === afterSequence) break;
