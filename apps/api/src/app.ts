@@ -5,6 +5,8 @@
 import express from "express";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
 import type { Client } from "@hiero-ledger/sdk";
 import { HTTPFacilitatorClient } from "@x402/core/server";
 import { decodePaymentSignatureHeader, type HTTPRequestContext, type RoutesConfig } from "@x402/core/http";
@@ -21,6 +23,7 @@ import { agentNameFromPath, autoPrice, counterpartyType, hbarToTinybars, quoteFo
 
 const NETWORK = "hedera:testnet";
 const HBAR = "0.0.0";
+const gzipAsync = promisify(gzip);
 
 export interface AppDeps {
   fleet: Fleet;
@@ -177,14 +180,22 @@ export function createApp(deps: AppDeps): express.Express {
   });
 
   // Darwin Lab (apps/lab): the newest results/lab-<date>.json, served as written for the panel.
-  app.get("/v1/lab", async (_req, res) => {
+  // The file is about 0.7 MB of JSON, so it is gzipped for clients that ask; a request
+  // without Accept-Encoding gets the plain bytes as before.
+  app.get("/v1/lab", async (req, res) => {
     const dir = new URL("../../lab/results/", import.meta.url);
     const files = (await readdir(dir).catch(() => [] as string[])).filter((f) => /^lab-.+\.json$/.test(f)).sort();
     if (files.length === 0) {
       res.status(404).json({ error: "no lab result yet" });
       return;
     }
-    res.type("application/json").send(await readFile(new URL(files.at(-1)!, dir), "utf8"));
+    const body = await readFile(new URL(files.at(-1)!, dir));
+    res.type("application/json").vary("Accept-Encoding");
+    if (req.header("accept-encoding") !== undefined && req.acceptsEncodings("gzip", "identity") === "gzip") {
+      res.set("Content-Encoding", "gzip").send(await gzipAsync(body));
+      return;
+    }
+    res.send(body);
   });
 
   // Admin routes: without a configured token they stay disabled (503), and the

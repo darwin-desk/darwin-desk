@@ -4,6 +4,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { get as httpGet, type IncomingHttpHeaders } from "node:http";
+import { gunzipSync } from "node:zlib";
 import type { Client } from "@hiero-ledger/sdk";
 import { LedgerEvent, LineageEvent, TraderDecision } from "@darwin/shared";
 import { createApp } from "./app.ts";
@@ -200,6 +202,49 @@ test("GET /v1/agents/:name/ledger returns parsed events oldest-first, 404 for un
     const unknown = await http(`http://127.0.0.1:${port}/v1/agents/nobody/ledger`);
     assert.equal(unknown.status, 404);
     assert.deepEqual(await unknown.json(), { error: "unknown agent" });
+  });
+});
+
+test("GET /v1/agents/:name/ledger?limit=N keeps the newest N events oldest-first and rejects bad limits", async () => {
+  const events = Array.from({ length: 30 }, (_, i) => ledgerEvent({ intent_id: `req_${i}` }));
+  const fleet = fleetOf([agent("news", "0.0.5001", "0.0.2000")]);
+  await withReadApp({ fleet, mirror: { topics: { "0.0.2000": events } } }, async (port, http) => {
+    const res = await http(`http://127.0.0.1:${port}/v1/agents/news/ledger?limit=20`);
+    assert.equal(res.status, 200);
+    assert.deepEqual(((await res.json()) as { events: unknown[] }).events, events.slice(10));
+
+    const all = await http(`http://127.0.0.1:${port}/v1/agents/news/ledger`);
+    assert.deepEqual(((await all.json()) as { events: unknown[] }).events, events);
+
+    for (const bad of ["0", "501", "2.5", "abc", ""]) {
+      const rejected = await http(`http://127.0.0.1:${port}/v1/agents/news/ledger?limit=${bad}`);
+      assert.equal(rejected.status, 400, `limit=${bad}`);
+    }
+  });
+});
+
+test("GET /v1/lab is gzipped only when the client accepts gzip", async () => {
+  const fleet = fleetOf([agent("news", "0.0.5001", "0.0.2000")]);
+  await withReadApp({ fleet, mirror: {} }, async (port) => {
+    // node:http sends no Accept-Encoding unless told to, unlike fetch.
+    const get = (headers: Record<string, string>) =>
+      new Promise<{ headers: IncomingHttpHeaders; body: Buffer }>((done, fail) => {
+        httpGet({ host: "127.0.0.1", port, path: "/v1/lab", headers }, (res) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (chunk: Buffer) => chunks.push(chunk));
+          res.on("end", () => done({ headers: res.headers, body: Buffer.concat(chunks) }));
+        }).on("error", fail);
+      });
+
+    const plain = await get({});
+    assert.equal(plain.headers["content-encoding"], undefined);
+    const lab = JSON.parse(plain.body.toString("utf8")) as unknown;
+
+    const zipped = await get({ "accept-encoding": "gzip, deflate, br" });
+    assert.equal(zipped.headers["content-encoding"], "gzip");
+    assert.match(String(zipped.headers["vary"]), /Accept-Encoding/i);
+    assert.ok(zipped.body.length < plain.body.length / 5);
+    assert.deepEqual(JSON.parse(gunzipSync(zipped.body).toString("utf8")), lab);
   });
 });
 
