@@ -1,6 +1,7 @@
 import type { TraderControl } from "@darwin/shared";
 import type { Stats } from "../lineage.tsx";
 import { Count } from "./Count";
+import { formatHbar } from "./format";
 import { HASHSCAN, messageUrl, MIRROR, PUBLIC_API, TOPICS, type StoryData } from "./data";
 
 type Metric = { label: string; value: number | string | null | undefined; source: { href: string; text: string } };
@@ -35,6 +36,21 @@ export function Proof({
     },
   ];
 
+  // Built from the live counters, so the sentence cannot disagree with the boxes above it.
+  const ext = stats?.externalRevenue;
+  const int = stats?.internalRevenue;
+  const buyers = stats?.externalCounterparties;
+  let revenue: string | null = null;
+  if (ext != null && buyers != null) {
+    const outside =
+      buyers === 0
+        ? "External revenue is 0 HBAR so far; every sale is internal."
+        : `${formatHbar(ext)} from ${buyers} external ${buyers === 1 ? "buyer" : "buyers"} we do not run`;
+    if (int == null || buyers === 0) revenue = outside;
+    else
+      revenue = `${int > ext ? "Most sales are our own buyers paying our own sellers:" : "Most revenue now comes from buyers outside the team:"} ${formatHbar(int)} from our own buyers, ${outside}.`;
+  }
+
   return (
     <section id="step-4">
       <span className="dd-kick is-proof">04 · Don&apos;t trust us, check</span>
@@ -53,14 +69,7 @@ export function Proof({
             </div>
           ))}
       </div>
-      {stats?.internalRevenue != null && stats.externalRevenue != null && (
-        <p className="dd-note">
-          Most sales are our own buyers paying our own sellers: {stats.internalRevenue.toFixed(2)} HBAR from them,{" "}
-          {Number(stats.externalRevenue.toFixed(4))} HBAR from{" "}
-          {stats.externalCounterparties === 1 ? "the one buyer" : `${stats.externalCounterparties ?? "the"} buyers`} we do not
-          run.
-        </p>
-      )}
+      {revenue && <p className="dd-note">{revenue}</p>}
       {stats === null && <p className="dd-note">The API did not answer, so the counters are not shown.</p>}
       {/* Read only on the public site: no approve or emergency-stop control here. */}
       <div className="dd-box">
