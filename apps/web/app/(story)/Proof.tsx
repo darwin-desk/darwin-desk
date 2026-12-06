@@ -56,7 +56,9 @@ export function Proof({
       {stats?.internalRevenue != null && stats.externalRevenue != null && (
         <p className="dd-note">
           Most sales are our own buyers paying our own sellers: {stats.internalRevenue.toFixed(2)} HBAR from them,{" "}
-          {stats.externalRevenue} HBAR from the one buyer we do not run.
+          {Number(stats.externalRevenue.toFixed(4))} HBAR from{" "}
+          {stats.externalCounterparties === 1 ? "the one buyer" : `${stats.externalCounterparties ?? "the"} buyers`} we do not
+          run.
         </p>
       )}
       {stats === null && <p className="dd-note">The API did not answer, so the counters are not shown.</p>}

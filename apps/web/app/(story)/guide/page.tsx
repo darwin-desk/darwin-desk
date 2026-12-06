@@ -83,7 +83,7 @@ export default async function GuidePage() {
                     {status.get(name) === "retired" && <> <span className="badge dd-kick">retired</span></>}
                   </span>
                   <span>
-                    claims {check.claimed.netPnl} HBAR · ledger says {check.recomputed.netPnl} HBAR
+                    claims {Number(check.claimed.netPnl.toFixed(4))} HBAR · ledger says {Number(check.recomputed.netPnl.toFixed(4))} HBAR
                   </span>
                   <span className={`dd-kick ${check.status === "VERIFIED" ? "is-money" : "is-refuse"}`}>{check.status}</span>
                   <Out href={`${PUBLIC_API}/v1/ens/profile?name=${name}`}>raw</Out>
