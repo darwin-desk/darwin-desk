@@ -297,6 +297,7 @@ body:has(.dd-story) {
 }
 .dd-stage {
   --dd-ring: var(--dd-ring-money);
+  container-type: inline-size;
   position: relative;
   height: 620px;
   border-radius: var(--dd-radius-l);
@@ -314,12 +315,135 @@ body:has(.dd-story) {
   align-items: center;
   z-index: 2;
 }
+.dd-stage[data-ring="proof"] { --dd-ring: var(--dd-ring-proof); }
+.dd-stage[data-ring="refuse"] { --dd-ring: var(--dd-ring-refuse); }
 .dd-cap {
   padding: 6px 10px;
   border-radius: var(--dd-radius-s);
   background: var(--dd-bg);
-  color: var(--dd-money);
   font: 500 12px var(--dd-font-mono);
+}
+/* tone classes for small stage text; refuse uses the text variant */
+.dd-stage .is-money { color: var(--dd-money); }
+.dd-stage .is-proof { color: var(--dd-proof); }
+.dd-stage .is-refuse { color: var(--dd-refuse-text); }
+.dd-stage .is-muted { color: var(--dd-muted); }
+.dd-stage .is-violet { color: var(--dd-violet); }
+.dd-stage .is-ochre { color: var(--dd-ochre); }
+.dd-tabs {
+  display: flex;
+  gap: 4px;
+}
+.dd-tabs button {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--dd-radius-s);
+  border: 1px solid var(--dd-line);
+  background: var(--dd-card);
+  color: var(--dd-muted);
+  font: 500 12px var(--dd-font-mono);
+  cursor: pointer;
+}
+.dd-tabs button[aria-pressed="true"] {
+  background: var(--dd-text);
+  color: var(--dd-bg);
+}
+.dd-edges {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.dd-edge {
+  stroke: var(--dd-line);
+  stroke-width: 1.25;
+  vector-effect: non-scaling-stroke;
+}
+.dd-edge.is-proof { stroke: var(--dd-proof); }
+.dd-edge.is-refuse { stroke: var(--dd-refuse); }
+.dd-edge.is-money { stroke: var(--dd-money); }
+.dd-dot {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--dd-money);
+  transform: translate(-50%, -50%);
+}
+.dd-dot.is-proof { background: var(--dd-proof); }
+.dd-ripple {
+  position: absolute;
+  left: 44%;
+  top: 52%;
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  border: 2px solid var(--dd-money);
+  animation: dd-ripple 2.4s ease-out infinite;
+}
+.dd-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  transition: opacity 0.5s;
+}
+.dd-role {
+  font: 500 10px var(--dd-font-mono);
+  letter-spacing: 0.12em;
+}
+.dd-name {
+  font: 400 12px var(--dd-font-mono);
+  white-space: nowrap;
+}
+/* full ENS names only fit a wide stage; narrower stages show the agent label alone */
+@container (max-width: 600px) {
+  .dd-parent {
+    display: none;
+  }
+}
+.dd-stage-badge {
+  position: absolute;
+  left: 64%;
+  top: 64%;
+  transform: translate(-50%, -160%);
+  padding: 6px 10px;
+  border-radius: var(--dd-radius-s);
+  background: var(--dd-refuse-bg);
+  border: 1px solid var(--dd-refuse);
+  color: var(--dd-refuse-text);
+  font: 500 12px var(--dd-font-mono);
+  white-space: nowrap;
+  animation: dd-slidein 0.4s ease-out both;
+}
+.dd-events {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 2;
+}
+.dd-ev {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--dd-pill);
+  border: 1px solid var(--dd-line);
+  font: 400 12px var(--dd-font-mono);
+  animation: dd-slidein 0.45s ease-out both;
+}
+.dd-ev b {
+  font-weight: 500;
+}
+.dd-ev span {
+  color: var(--dd-muted);
 }
 
 /* B4 contour rings; --dd-ring is set on the stage per section */
@@ -355,6 +479,8 @@ body:has(.dd-story) {
 /* ---------- motion ---------- */
 @keyframes dd-pan { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(-30px, -20px); } }
 @keyframes dd-blink { 50% { opacity: 0.25; } }
+@keyframes dd-slidein { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes dd-ripple { from { transform: translate(-50%, -50%) scale(0.5); opacity: 0.7; } to { transform: translate(-50%, -50%) scale(2.6); opacity: 0; } }
 @keyframes dd-breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.035, 0.965); } }
 @keyframes dd-wob { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
 @keyframes dd-eyeblink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.1); } }
@@ -367,6 +493,19 @@ body:has(.dd-story) {
 @keyframes dd-bub { 0% { transform: translateY(0); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateY(-6px); opacity: 0; } }
 @keyframes dd-floaty { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6%); } }
 @keyframes dd-hop { 0%, 100% { transform: translateY(0); } 35% { transform: translateY(-8%); } 55% { transform: translateY(0); } }
+
+/* payment dots travel between agent positions on the stage (percent coordinates) */
+@keyframes dd-pay-visitor-scout { 0% { left: 50%; top: 14%; opacity: 0; } 12%, 88% { opacity: 1; } 100% { left: 24%; top: 34%; opacity: 0; } }
+@keyframes dd-pay-inspector-scout { 0% { left: 76%; top: 48%; opacity: 0; } 12%, 88% { opacity: 1; } 100% { left: 24%; top: 34%; opacity: 0; } }
+@keyframes dd-pay-inspector-tracker { 0% { left: 76%; top: 48%; opacity: 0; } 12%, 88% { opacity: 1; } 100% { left: 24%; top: 74%; opacity: 0; } }
+@keyframes dd-pay-inspector-newborn { 0% { left: 76%; top: 48%; opacity: 0; } 12%, 88% { opacity: 1; } 100% { left: 44%; top: 52%; opacity: 0; } }
+@keyframes dd-pay-refused {
+  0% { left: 76%; top: 48%; opacity: 0; background: var(--dd-money); }
+  15% { opacity: 1; }
+  70% { left: 64%; top: 64%; background: var(--dd-refuse); transform: translate(-50%, -50%) scale(1); }
+  85% { transform: translate(-50%, -50%) scale(1.9); }
+  100% { left: 64%; top: 64%; opacity: 0; background: var(--dd-refuse); }
+}
 
 @media (prefers-reduced-motion: reduce) {
   :root:has(.dd-story) {
