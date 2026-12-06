@@ -102,9 +102,10 @@ body:has(.dd-story) {
   color: var(--dd-muted);
   font: 500 14px var(--dd-font-body);
 }
-/* below 640px only the logo and "Skip to live" stay in the header */
+/* below 640px only the logo, the live count and the theme switch stay in the header */
 @media (max-width: 639px) {
-  .dd-story nav {
+  .dd-story nav,
+  .dd-header .dd-btn {
     display: none;
   }
 }
@@ -697,7 +698,7 @@ body:has(.dd-story) {
     font: 400 13px var(--dd-font-mono);
   }
   & .counters {
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
     gap: 10px;
   }
   & .counter,
@@ -708,7 +709,7 @@ body:has(.dd-story) {
     background: var(--dd-card);
   }
   & .counter-value {
-    font: 500 26px var(--dd-font-mono);
+    font: 500 22px var(--dd-font-mono);
   }
   & .buyer dt {
     color: var(--dd-muted);
@@ -727,7 +728,15 @@ body:has(.dd-story) {
   & th {
     font: 500 12px var(--dd-font-mono);
     color: var(--dd-muted);
+  }
+  /* cells keep one line and the card scrolls sideways; only free-text cells wrap */
+  & th,
+  & td {
     white-space: nowrap;
+  }
+  & td.wrap {
+    white-space: normal;
+    min-width: 28ch;
   }
   & tr:last-child td {
     border-bottom: 0;

@@ -149,7 +149,7 @@ export function Lineage({ agents, events }: { agents: EnsAgentProfile[] | string
                 <td>{e.agent}</td>
                 <td>{e.parent ?? <span className="muted">—</span>}</td>
                 <td>{e.generation}</td>
-                <td>{e.reason}</td>
+                <td className="wrap">{e.reason}</td>
               </tr>
             ))}
           </tbody>
