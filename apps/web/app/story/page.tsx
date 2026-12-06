@@ -2,6 +2,7 @@ import { Earn } from "./Earn";
 import { Header } from "./Header";
 import { Hero } from "./Hero";
 import { Stage } from "./Stage";
+import { Verify } from "./Verify";
 
 export default function StoryPage() {
   return (
@@ -11,6 +12,7 @@ export default function StoryPage() {
         <div className="dd-col">
           <Hero />
           <Earn />
+          <Verify />
         </div>
         <aside className="dd-side" aria-label="Fleet stage">
           <Stage />
