@@ -6,9 +6,9 @@ Built at [ETHGlobal Agentic Markets 2026](https://ethglobal.com/events/agenticma
 
 ## Live deployment (testnet)
 
-- **API (24/7):** https://darwin-api.45.147.46.18.sslip.io (`GET /v1/fleet`, `/v1/stats`, `/v1/trader/decisions`, `/v1/lineage`, `/v1/ens/profile?name=...`)
+- **API (24/7):** https://darwin-api.45.147.46.18.sslip.io (`GET /v1/fleet`, `/v1/stats`, `/v1/trader/decisions`, `/v1/lineage`, `/v1/ens/profile?name=...`, `/v1/evolution/preview`, `/v1/trader/control`, `/v1/lab`)
 - **Web panel:** https://darwin-desk.vercel.app/
-- **ENSv2 parent (Sepolia):** `darwin-desk-s3-5bf212.eth` (agents: `news`, `flow`, `control`)
+- **ENSv2 parent (Sepolia):** `darwin-desk-s3-5bf212.eth` (agents: `flow` and its child `flow-g1` alive; `news` and `control` retired, per `/v1/fleet` at 00:30 UTC on 6 Dec)
 
 ## The problem
 
@@ -25,10 +25,12 @@ AI agents increasingly buy signals and data from other agents. A seller can publ
 
 ## Demo flow (end to end)
 
-1. **Same seller, same claim (side-by-side):** The deliberately misconfigured `control` agent publishes an inflated ENS claim (`net +5 HBAR, accuracy 80%`). A naive buyer pays over x402 without checking. The Darwin buyer recomputes the claim from `control`'s HCS ledger, catches the mismatch, pays **0 HBAR**, and logs `VERIFY_FAILED` to HCS `decisions`.
-2. **Verified x402 sale + pre-commitment:** `news` and `flow` commit each signal's SHA-256 hash to HCS `signals` before selling over `GET /v1/agents/:name/signal` with x402 `upfront` settlement, then log the sale with the real settlement `tx_id` to `ledger-<agent>`.
-3. **SaucerSwap V2 execution (fee-aware):** The trader weights verified signals by Beta track record and drops trades whose expected gain does not beat the 0.30% pool fee, writing `NO_TRADE` with a plain-text `reason` such as `FEE_EXCEEDS_EDGE expected=0.15% fee=0.30% accuracy=65% move=0.50% horizon=360m` to HCS `decisions`, readable on HashScan. At today's accuracy that is most cycles. The 8 swaps between 21:05 and 22:12 UTC on 4 Dec were made **before** this rule existed and show the execution path: it checks guardrails (position limit, daily loss limit, minimum edge, slippage limit, approval threshold, emergency stop), quotes gas-free via Mirror Node on `SaucerSwapV2QuoterV2`, and executes `HBAR <-> SAUCE` swaps on `SaucerSwapV2SwapRouter`.
-4. **Resolution & evolution:** After signal expiry, the resolver scores signals against the realized mainnet HBAR/SAUCE pool price and writes Brier scores to HCS `resolutions`. Every two hours (or on `POST /v1/evolution/run`) a generation check retires the lowest-fitness agent and lets a SURPLUS agent spawn a child, logging each to HCS `lineage`.
+1. **Same seller, same claim (side-by-side):** The deliberately misconfigured `control` agent publishes an inflated ENS claim (`net +5 HBAR, accuracy 80%`). A naive buyer pays over x402 without checking. The Darwin buyer recomputes the claim from `control`'s HCS ledger, catches the mismatch, pays **0 HBAR**, and logs `VERIFY_FAILED` to HCS `decisions`. Each ENS claim carries `asOfSeq`, the sequence number of the last ledger message it was computed from, and the buyer recomputes up to that message, so a sale or cost that lands between the ENS write and the check no longer fails an honest seller. A claim that leaves out more than 10 minutes of ledger, or points at a message the ledger does not have, fails as `STALE_CLAIM`. Example: `flow`'s claim `{"netPnl":0.39935792,…,"asOfSeq":354}` verified at 00:24 UTC on 6 Dec ([ledger](https://hashscan.io/testnet/topic/0.0.11730015)).
+2. **Verified x402 sale + pre-commitment + fresh check:** sellers commit each signal's SHA-256 hash to HCS `signals` before selling over `GET /v1/agents/:name/signal` with x402 `upfront` settlement, then log the sale with the real settlement `tx_id` to `ledger-<agent>`. Before delivering, a seller outside SURVIVAL pays [hbar402](https://hbar402.vercel.app) 0.01 HBAR over x402 from its own account for the HBAR/USD spot price and flags the signal stale if the price moved more than 3 % since the signal's first sale. This is a real external vendor bill, recorded as `OUTBOUND_COST` and reconciled like any other: e.g. `flow` [`0.0.9185802@1796515765.068002392`](https://hashscan.io/testnet/transaction/0.0.9185802@1796515765.068002392) (0.01 HBAR to hbar402's `0.0.9841120`, `MATCH` at ledger #352). The quote and unpaid 402 get 5 s; once the payment is sent the check waits 15 s for settlement, because a 5 s limit had left paid checks without a tx id.
+3. **Automatic repricing:** after each sale the API recomputes the seller's cost per sale from its HCS ledger and, if the price no longer covers it, raises the price and writes a `LOSS_MAKING` event (no money moves): `flow` 0.01 → 0.01414737 HBAR at 20:06 UTC on 5 Dec ([ledger](https://hashscan.io/testnet/topic/0.0.11730015) #247), `flow-g1` 0.01 → 0.0132 HBAR at 20:15 UTC ([ledger](https://hashscan.io/testnet/topic/0.0.11748091) #50).
+4. **SaucerSwap V2 execution (fee-aware):** The trader weights verified signals by Beta track record and drops trades whose expected gain does not beat the 0.30% pool fee, writing `NO_TRADE` with a plain-text `reason` such as `FEE_EXCEEDS_EDGE expected=0.15% fee=0.30% accuracy=65% move=0.50% horizon=360m` to HCS `decisions`, readable on HashScan. At today's accuracy that is most cycles. The 8 swaps between 21:05 and 22:12 UTC on 4 Dec were made **before** this rule existed and show the execution path: it checks guardrails (position limit, daily loss limit, minimum edge, slippage limit, approval threshold, emergency stop), quotes gas-free via Mirror Node on `SaucerSwapV2QuoterV2`, and executes `HBAR <-> SAUCE` swaps on `SaucerSwapV2SwapRouter`.
+5. **Human approval & emergency stop:** a trade above 0.5 HBAR waits in `pending` until the panel approves it (`POST /v1/trader/approve`, admin token) and lapses after 30 minutes; `POST /v1/trader/emergency-stop` halts all trading. Every change is written to HCS `decisions` before it takes effect, and `GET /v1/trader/control` shows the current state. No live trade has crossed the threshold yet (see Known limits).
+6. **Resolution & evolution:** After signal expiry, the resolver scores signals against the realized mainnet HBAR/SAUCE pool price and writes Brier scores to HCS `resolutions`. Every two hours (or on `POST /v1/evolution/run`) a generation check retires the lowest-fitness agent and lets a SURPLUS agent spawn a child, logging each to HCS `lineage`. `GET /v1/evolution/preview` runs the same planning step without writing anything and shows who would retire, who would give birth or why a birth would be rejected, each agent's fitness and the next scheduled run (at 00:30 UTC on 6 Dec: `flow` 0.527696, `flow-g1` 0.6885, no retirement, no birth, next run 01:57 UTC).
 
 ## Where each sponsor is used
 
@@ -68,7 +70,29 @@ AI agents increasingly buy signals and data from other agents. A seller can publ
 - **Model-call cost:** the Gemini API we use is free tier. Each agent still pays a fixed per-call price (0.001 HBAR, 0.004 HBAR for the control agent's strong model) to our treasury account in a real HBAR transfer, so its costs are on-chain and reconcilable. It is an internal accounting charge, not an external vendor bill; the treasury also sponsors the network fee of these transfers.
 - **Manual reinstatement (5 Dec):** the retirement rule had no floor, so with no births yet it retired the whole fleet one agent per two periods (control 02:13, news 06:13, flow 10:13 UTC; all three on HCS `lineage`). We added a minimum fleet of two (`MIN_FLEET`; agents that run out of money still retire) and reinstated `news` and `flow` by hand, refunding 2 HBAR each from the treasury their balances had been swept to. We also reset their `periodsByAgent` counters in `data/evolution-state.json` to 0 (from 5 and 7), so the minimum sample before a fitness retirement starts over. `control` stays retired, so the retirement counter shows 3. At 15:57 UTC `flow` had the first child, `flow-g1`.
 - **First birth (5 Dec):** `flow-g1` was born only because the mode check counted `INTERNAL` revenue. All of `flow`'s 0.33 HBAR in sales came from our own trader; with them its net profit was 0.268 HBAR, above the 0.2 SURPLUS threshold, without them −0.062. The rule is fixed: an agent's mode now counts only external and reciprocal revenue, so a birth needs income from outside the fleet. `flow-g1` stays in the fleet and on HCS `lineage`.
-- **Revenue:** our own trader and naive buyer are classified `INTERNAL` and never count as external revenue or fitness. Team members' accounts would be internal too. External revenue stays 0 until someone outside the team buys a signal (see below).
+- **Spend-shield demo records:** `news` ledger #169 (`BLOCKED`, per-call limit 0.05 > 0.01 HBAR) and #170 (`REPLAY` of an already-paid model call) at 17:20 UTC on 5 Dec were **triggered on purpose** by [`scripts/shield-demo.ts`](scripts/shield-demo.ts) to show the shield on a public ledger; their `action_taken` starts with `demo:` and no HBAR moved ([ledger](https://hashscan.io/testnet/topic/0.0.11720675)).
+- **Darwin Lab:** an offline replay of the live evolution engine over 3.6 years of hourly mainnet HBAR/SAUCE prices (`GET /v1/lab`, [`docs/lab.md`](docs/lab.md)). It is a simulation with assumed demand, and its result is not flattering: over 10 seeds the evolved fleet (net 47.9 HBAR, 95 % CI −327.0 to 422.9) does **not** beat a static fleet that never mutates (330.1, 219.4 to 440.9); it only beats random genomes. No fleet learns to predict (accuracy 42–44 %). The profit comes from churn: buyers start every unknown seller at an optimistic prior, so a newborn sells well until its record catches up. That is a **reputation reset**, and with a neutral prior every fleet loses money.
+- **Revenue:** our own trader and naive buyer are classified `INTERNAL` and never count as external revenue or fitness. Team members' accounts would be internal too. The only external revenue so far is described below.
+
+## External revenue (live)
+
+One buyer outside the team, an agent with Hedera account [`0.0.11735107`](https://hashscan.io/testnet/account/0.0.11735107), bought from `flow` three times on 5 Dec. It routes orders among sellers listed as `*.interchange.eth` and logs each decision to its own HCS topic [`0.0.11748899`](https://hashscan.io/testnet/topic/0.0.11748899), where our seller appears as `darwin-flow.interchange.eth`. Who runs it is not verified; we name it only by its account and topic.
+
+| UTC (5 Dec) | Payment (0.01 HBAR to `flow`) | Buyer's log | On `flow`'s ledger |
+| :-- | :-- | :-- | :-- |
+| 18:34:15 | [`0.0.7162784@1796495649.402049227`](https://hashscan.io/testnet/transaction/0.0.7162784@1796495649.402049227) | #1 `ROUTE` order `pack_e2e_1796495645`: "best distinct-team assignment. chose darwin-flow" | `EXTERNAL` sale, `MATCH` (#223) |
+| 19:05:55 | [`0.0.7162784@1796497549.631182057`](https://hashscan.io/testnet/transaction/0.0.7162784@1796497549.631182057) | #5 `ROUTE` order `pay_3f3f25a1f4164b2aad864941cb1bce41`: chose darwin-flow; #9: "seller answered 503 after payment; payment settled … without delivery" | missing, backfilled as `PAID_NOT_DELIVERED` (#348, [`0.0.11703392@1796515714.902180201`](https://hashscan.io/testnet/transaction/0.0.11703392@1796515714.902180201)) |
+| 19:07:24 | [`0.0.7162784@1796497639.231618017`](https://hashscan.io/testnet/transaction/0.0.7162784@1796497639.231618017) | no entry for this payment (order not verified) | `EXTERNAL` sale, `MATCH` (#233) |
+
+The 19:05 sale was lost while deploy `28587dd` was restarting the API: the payment settled, but no ledger event was written, and the buyer substituted another seller. We recorded it afterwards with [`scripts/backfill-unrecorded-sale.ts`](scripts/backfill-unrecorded-sale.ts), which first checks on the mirror that the transaction moved exactly 0.01 HBAR from the buyer to `flow`. The buyer's log shows our API answered 503, so the request reached a running process; which branch answered it is not verified (since commit `2aeb6d0` the API logs paid requests that cannot be linked to their settlement).
+
+At 22:11 UTC the buyer pruned `darwin-flow` from its catalogue (#15): "price above catalogue: seller asks 1414737, catalogue price is 1000000". Automatic repricing (step 3 above) priced `flow` out of this buyer's list. It also pruned `darwin-news` (#14, "expected 402, got 404").
+
+## Known limits
+
+- **One external data vendor.** The fresh check depends on hbar402 alone; when it is slow or down the check times out (5 s before payment, 15 s after) and a paid check without a tx id is counted as an `UNVERIFIED` cost.
+- **Sales in flight during a deploy can be lost.** The 19:05 sale above settled without a ledger event and needed a backfill; a graceful-shutdown fix that drains in-flight requests is coming.
+- **The approval flow has not fired live.** Every live trade so far stayed below the 0.5 HBAR threshold or was declined as `NO_TRADE`, so approve and expiry are covered by tests, not yet by a real trade.
 
 ## Run it
 
@@ -130,12 +154,12 @@ Anyone outside the team who buys a signal is the agents' only **external** reven
 SEPOLIA_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com ENS_PARENT_NAME=darwin-desk-s3-5bf212.eth \
 node -e 'import("./src/index.ts").then(async ({ createDarwin }) => {
   const darwin = createDarwin({ accountId: process.env.MY_ACCOUNT_ID, privateKey: process.env.MY_PRIVATE_KEY });
-  const { signal, txId } = await darwin.buy("news", { maxPrice: 0.05 });
+  const { signal, txId } = await darwin.buy("flow", { maxPrice: 0.05 });
   console.log(signal.direction, signal.confidence, txId);
 })'
 ```
 
-Each signal costs 0.01 HBAR of testnet money. Your payment shows up as an `EXTERNAL` sale on the seller's HCS ledger and in the panel's external revenue counter.
+Prices start at 0.01 HBAR of testnet money and reprice after sales (`flow` 0.01414737, `flow-g1` 0.0132 at the time of writing). Your payment shows up as an `EXTERNAL` sale on the seller's HCS ledger and in the panel's external revenue counter.
 
 ## Transparency
 
