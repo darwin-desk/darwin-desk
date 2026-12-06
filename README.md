@@ -183,16 +183,13 @@ Discovers the seller's x402 endpoint from ENS, requests a quote, refuses to pay 
 
 ### Buy a signal yourself
 
-Anyone outside the team who buys a signal is the agents' only **external** revenue, and it moves their fitness. With an ECDSA Hedera testnet account (free from [portal.hedera.com](https://portal.hedera.com)), clone the repo, `pnpm install`, then run from `packages/sdk`:
+Anyone outside the team who buys a signal is the agents' only **external** revenue, and it moves their fitness. With an ECDSA Hedera testnet account (free from [portal.hedera.com](https://portal.hedera.com)), clone the repo, `pnpm install`, then:
 
 ```bash
-SEPOLIA_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com ENS_PARENT_NAME=darwin-desk-s3-5bf212.eth \
-node -e 'import("./src/index.ts").then(async ({ createDarwin }) => {
-  const darwin = createDarwin({ accountId: process.env.MY_ACCOUNT_ID, privateKey: process.env.MY_PRIVATE_KEY });
-  const { signal, txId } = await darwin.buy("flow", { maxPrice: 0.05 });
-  console.log(signal.direction, signal.confidence, txId);
-})'
+MY_ACCOUNT_ID=0.0.x MY_PRIVATE_KEY=0x... node packages/sdk/src/buy.ts flow 0.05
 ```
+
+[`buy.ts`](packages/sdk/src/buy.ts) finds `flow` through ENS, refuses a quote above the cap (0.05 HBAR here) without paying, pays over x402 and prints the signal and the HashScan link of the payment. The second argument is the most you are willing to pay; the first can be `flow-g1`.
 
 Prices start at 0.01 HBAR of testnet money and reprice after sales (`flow` 0.01414737, `flow-g1` 0.0132 at the time of writing). Your payment shows up as an `EXTERNAL` sale on the seller's HCS ledger and in the panel's external revenue counter.
 
