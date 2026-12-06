@@ -140,7 +140,11 @@ export function LiveHabitat({ agents, events, lastSale }: { agents: HabitatAgent
               }}
             />
             {f.label && (
-              <span className={`dd-fly-label is-${f.tone}`} style={{ left: `${f.at[0]}%`, top: `${f.at[1] - 9}%` }}>
+              <span
+                className={`dd-fly-label is-${f.tone}`}
+                // a sale and the fresh check it pays for arrive together: income shows above the seller, the cost beside it
+                style={f.tone === "ochre" ? { left: `${f.at[0] - 8}%`, top: `${f.at[1] + 4}%` } : { left: `${f.at[0]}%`, top: `${f.at[1] - 9}%` }}
+              >
                 {f.label}
               </span>
             )}
