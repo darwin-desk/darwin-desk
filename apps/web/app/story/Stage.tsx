@@ -24,7 +24,8 @@ const POS: Record<Slot, [number, number]> = {
   scout: [24, 34],
   tracker: [24, 74],
   inspector: [76, 48],
-  control: [52, 80],
+  // 72 rather than the template's 80 keeps its label clear of the event cards
+  control: [52, 72],
   newborn: [44, 52],
 };
 
@@ -124,8 +125,7 @@ export function Stage() {
     { slot: "visitor", kind: "visitor", role: "VISITOR", tone: "violet", size: 76, label: "external buyer" },
     { slot: "scout", kind: "scout", role: "SCOUT", tone: "money", size: 88, ens: "news" },
     { slot: "tracker", kind: "tracker", role: "TRACKER", tone: "ochre", size: 80, ens: "flow" },
-    // TODO(data): the trader has no ENS name in config/testnet.json
-    { slot: "inspector", kind: "inspector", role: "INSPECTOR", tone: "proof", size: 92, label: "[trader ENS name]" },
+    { slot: "inspector", kind: "inspector", role: "INSPECTOR", tone: "proof", size: 92, label: "trader agent" },
     evolved
       ? { slot: "control", kind: "ghost", role: "RETIRED", tone: "muted", size: 74, ens: "control" }
       : { slot: "control", kind: "control", role: "CONTROL", tone: "refuse", size: 74, ens: "control" },

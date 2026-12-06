@@ -4,11 +4,9 @@ export function Verify() {
       <span className="dd-kick is-proof">02 · VERIFIED BEFORE YOU PAY</span>
       <h2>A buyer that can&apos;t be fooled.</h2>
       <p>
-        {/* TODO(data): the trader has no ENS name in config/testnet.json */}
-        <span className="dd-todo">[trader ENS name]</span>, the Inspector, finds sellers through the ENS subtree. Before
-        paying, it recomputes each seller&apos;s claimed profit from that seller&apos;s own ledger on Hedera.
+        The trader agent, the Inspector, finds sellers through the ENS subtree. Before paying, it recomputes each seller&apos;s claimed profit from that seller&apos;s own ledger on Hedera.
       </p>
-      {/* TODO(data): control agent's ENS claim vs the value recomputed from its HCS ledger; always the control agent, read from its ledger even when retired */}
+      {/* TODO(data): control agent's ENS claim vs the value recomputed from its HCS ledger; always the control agent, read from its ledger even when retired. Blocked until sale and reprice events stop writing runwayCalls: 0 (#7). */}
       <div className="dd-two">
         <div className="dd-box">
           <small>Claimed in ENS</small>

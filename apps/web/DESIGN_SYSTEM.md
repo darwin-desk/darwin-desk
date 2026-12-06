@@ -120,7 +120,7 @@ column padding 24px 0). Background `.dd-rings` with `--dd-ring` set per section.
 - Top row (16px inset): caption chip (bg `--dd-bg`, radius 8px, 6px 10px, DM Mono 500 12px, section color)
   and tabs `· 1 2 3 4 5` (36×36, radius 8px, active = `--dd-text` bg).
 - Agent positions (% of stage): visitor 50,14 · scout 24,34 · tracker 24,74 · inspector 76,48 ·
-  control 52,80 · newborn 44,52.
+  control 52,72 · newborn 44,52 (control moved up from 80 so event cards do not cover its label).
 - Edges: SVG `viewBox 0 0 100 100`, `preserveAspectRatio="none"`, 1.25px non-scaling stroke, dashed "5 4".
 - Unfocused agents `opacity: 0.28`, 0.5s transition.
 - Events stack at the bottom (16px inset, gap 6px).
