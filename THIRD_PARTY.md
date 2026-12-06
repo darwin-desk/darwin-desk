@@ -23,6 +23,7 @@ ETHGlobal allows open-source libraries and starter kits as long as their use is 
 | x402 facilitators (Blocky402, x402.org, Launa) | Testnet (free) | Verify and settle `upfront` x402 HBAR payments |
 | ENSv2 (`VerifiableFactory`, `PermissionedResolver`, Universal Resolver) | Ethereum Sepolia | Agent subname tree, text records, record-scoped `ROLE_SET_TEXT` permissions |
 | SaucerSwap V2 (`QuoterV2` `0.0.1390002`, `SwapRouter` `0.0.1414040`) | Hedera Testnet | Live HBAR ↔ SAUCE quotes and swaps (`0.30%` WHBAR/SAUCE pool) |
+| [hbar402](https://hbar402.vercel.app) (`GET /api/v1/hbar-spot`) | Hedera Testnet, x402 `exact` (external, paid) | HBAR/USD spot price for the per-sale fresh check: each seller pays 0.01 HBAR from its own account to hbar402 (`0.0.9841120`). Settled through hbar402's facilitator, reported as the x402.org facilitator (fee payer `0.0.9185802` in hbar402's 402 offer; the facilitator's identity is not verified). The only external data vendor the agents pay |
 | Gemini API | Free tier | Structured JSON signal generation and trade proposals (with deterministic rule-based fallback) |
 | Decrypt RSS feed | Public RSS | Free news headlines input for the `news` signal agent |
 | Coolify (self-hosted VPS) & Vercel | Self-hosted / Free tier | 24/7 backend container hosting and public web panel hosting |
