@@ -2,18 +2,17 @@
 
 import { useEffect, useState } from "react";
 import { Agent, type AgentKind } from "./Agent";
+import type { StoryEvent, StoryTone } from "./data";
 
 type Slot = "visitor" | "scout" | "tracker" | "inspector" | "control" | "newborn";
-type Tone = "money" | "proof" | "refuse" | "muted";
 type Dot = "visitor-scout" | "inspector-scout" | "inspector-tracker" | "inspector-newborn" | "refused";
 
 interface Scene {
   ring: "money" | "proof" | "refuse";
   cap: string;
-  tone: Tone;
+  tone: StoryTone;
   focus: Slot[] | "all";
   dots: Dot[];
-  events: [code: string, tone: Tone, text: string][];
   badge?: true;
   // after Evolve: control is retired (ghost) and flow-g1 is born from the tracker
   evolved?: true;
@@ -39,22 +38,23 @@ const DUR: Record<Dot, number> = {
 
 const PARENT = ".darwin-desk-s3-5bf212.eth";
 
-// TODO(data): event texts come from public/story-events.json (real HCS records). LOSS_MAKING has no
-// live record yet, so it has no card; an event type that has not happened is not shown.
-const PENDING = "[from story-events]";
+// Event cards are real HCS records passed in from the page; a card whose record was not found is left
+// out, so an event type that has not happened (LOSS_MAKING so far) never shows.
+const HCS_CARD: StoryEvent = {
+  code: "HCS",
+  tone: "proof",
+  text: "every step above is a Hedera transaction or HCS message",
+  href: "",
+};
 
 const SCENES: Scene[] = [
-  { ring: "money", cap: "Fleet · live", tone: "money", focus: "all", dots: ["visitor-scout", "inspector-scout", "inspector-tracker"], events: [] },
+  { ring: "money", cap: "Fleet · live", tone: "money", focus: "all", dots: ["visitor-scout", "inspector-scout", "inspector-tracker"] },
   {
     ring: "money",
     cap: "01 · Pays its own way",
     tone: "money",
     focus: ["visitor", "scout"],
     dots: ["visitor-scout"],
-    events: [
-      ["SALE", "money", PENDING],
-      ["PRICE_UP", "money", PENDING],
-    ],
   },
   {
     ring: "proof",
@@ -63,7 +63,6 @@ const SCENES: Scene[] = [
     focus: ["inspector", "control"],
     dots: ["refused"],
     badge: true,
-    events: [["VERIFY_FAILED", "refuse", PENDING]],
   },
   {
     ring: "refuse",
@@ -72,10 +71,6 @@ const SCENES: Scene[] = [
     focus: ["control", "tracker", "newborn"],
     dots: ["inspector-newborn"],
     evolved: true,
-    events: [
-      ["RETIRED", "muted", PENDING],
-      ["BORN", "money", PENDING],
-    ],
   },
   {
     ring: "proof",
@@ -84,7 +79,6 @@ const SCENES: Scene[] = [
     focus: "all",
     dots: ["visitor-scout", "inspector-scout"],
     evolved: true,
-    events: [["HCS", "proof", "every step above is a Hedera transaction or HCS message"]],
   },
   // TODO(data): switch to live mirror-node mode here
   {
@@ -94,11 +88,10 @@ const SCENES: Scene[] = [
     focus: "all",
     dots: ["visitor-scout", "inspector-scout", "inspector-tracker", "inspector-newborn"],
     evolved: true,
-    events: [],
   },
 ];
 
-export function Stage() {
+export function Stage({ events }: { events: Record<number, StoryEvent[]> }) {
   const [step, setStep] = useState(0);
 
   // The active chapter is the last one whose top edge has passed 55% of the viewport.
@@ -120,6 +113,7 @@ export function Stage() {
   }, []);
 
   const scene = SCENES[step];
+  const cards = step === 4 ? [HCS_CARD] : (events[step] ?? []);
   const evolved = scene.evolved === true;
   const nodes: { slot: Slot; kind: AgentKind; role: string; tone: string; size: number; ens?: string; label?: string }[] = [
     { slot: "visitor", kind: "visitor", role: "VISITOR", tone: "violet", size: 76, label: "external buyer" },
@@ -130,7 +124,7 @@ export function Stage() {
       ? { slot: "control", kind: "ghost", role: "RETIRED", tone: "muted", size: 74, ens: "control" }
       : { slot: "control", kind: "control", role: "CONTROL", tone: "refuse", size: 74, ens: "control" },
   ];
-  if (evolved) nodes.push({ slot: "newborn", kind: "newborn", role: "NEWBORN", tone: "money", size: 78, label: "flow-g1" });
+  if (evolved) nodes.push({ slot: "newborn", kind: "newborn", role: "NEWBORN", tone: "money", size: 78, ens: "flow-g1" });
 
   const edge = (a: Slot, b: Slot, tone: "line" | "proof" | "refuse" | "money", dashed = false) => (
     <line
@@ -191,18 +185,31 @@ export function Stage() {
               <span className="dd-parent">{PARENT}</span>
             </span>
           ) : (
-            <span className={node.label?.startsWith("[") ? "dd-name dd-todo" : "dd-name"}>{node.label}</span>
+            <span className="dd-name">{node.label}</span>
           )}
         </div>
       ))}
       {scene.badge && <div className="dd-stage-badge">VERIFY_FAILED · 0 HBAR</div>}
       <div className="dd-events" key={step}>
-        {scene.events.map(([code, tone, text], i) => (
-          <div key={code} className="dd-ev" style={{ animationDelay: `${i * 0.6}s` }}>
-            <b className={`is-${tone}`}>{code}</b>
-            <span className={text === PENDING ? "dd-todo" : undefined}>{text}</span>
-          </div>
-        ))}
+        {cards.map((card, i) => {
+          const body = (
+            <>
+              <b className={`is-${card.tone}`}>{card.code}</b>
+              <span>{card.text}</span>
+            </>
+          );
+          const style = { animationDelay: `${i * 0.6}s` };
+          return card.href ? (
+            <a key={card.code} className="dd-ev" style={style} href={card.href} target="_blank" rel="noreferrer">
+              {body}
+              <span aria-hidden="true">↗</span>
+            </a>
+          ) : (
+            <div key={card.code} className="dd-ev" style={style}>
+              {body}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

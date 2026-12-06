@@ -1,5 +1,5 @@
 import { Buy } from "./Buy";
-import { loadLatestSale, loadStats } from "./data";
+import { loadStats, loadStory, loadTraderControl } from "./data";
 import { Earn } from "./Earn";
 import { Evolve } from "./Evolve";
 import { Footer } from "./Footer";
@@ -13,22 +13,22 @@ import { Verify } from "./Verify";
 export const dynamic = "force-dynamic";
 
 export default async function StoryPage() {
-  const [sale, stats] = await Promise.all([loadLatestSale(), loadStats()]);
+  const [story, stats, control] = await Promise.all([loadStory(), loadStats(), loadTraderControl()]);
 
   return (
     <>
       <Header />
       <main className="dd-wrap">
         <div className="dd-col">
-          <Hero sale={sale} />
-          <Earn sale={sale} />
+          <Hero sale={story.sale} />
+          <Earn sale={story.sale} />
           <Verify />
           <Evolve />
-          <Proof stats={stats} />
+          <Proof stats={stats} trader={story.trader} control={control} />
           <Buy />
         </div>
         <aside className="dd-side" aria-label="Fleet stage">
-          <Stage />
+          <Stage events={story.events} />
         </aside>
       </main>
       <Footer />

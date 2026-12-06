@@ -226,6 +226,7 @@ body:has(.dd-story) {
   gap: 10px;
 }
 .dd-box {
+  font-size: 14px;
   padding: 14px;
   border-radius: var(--dd-radius-m);
   background: var(--dd-card);
@@ -244,6 +245,13 @@ body:has(.dd-story) {
   overflow-wrap: anywhere;
 }
 .dd-box b.is-refuse { color: var(--dd-refuse); }
+.dd-keys {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font: 400 13px var(--dd-font-mono);
+  overflow-wrap: anywhere;
+}
 .dd-fail {
   padding: 12px 14px;
   border-radius: 10px;
@@ -453,6 +461,9 @@ body:has(.dd-story) {
   border: 1px solid var(--dd-line);
   font: 400 12px var(--dd-font-mono);
   animation: dd-slidein 0.45s ease-out both;
+}
+.dd-story a.dd-ev {
+  color: var(--dd-text);
 }
 .dd-ev b {
   font-weight: 500;
