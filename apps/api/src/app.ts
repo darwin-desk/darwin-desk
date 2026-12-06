@@ -3,7 +3,7 @@
 // available when the ledger event is written.
 
 import express from "express";
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import type { Client } from "@hiero-ledger/sdk";
 import { HTTPFacilitatorClient } from "@x402/core/server";
@@ -141,6 +141,7 @@ export function createApp(deps: AppDeps): express.Express {
   });
 
   const app = express();
+  app.disable("x-powered-by");
   // Behind one reverse proxy (Traefik) that terminates TLS: take the scheme from
   // X-Forwarded-Proto so the x402 resource URL is https.
   app.set("trust proxy", 1);
@@ -335,10 +336,14 @@ export function createApp(deps: AppDeps): express.Express {
       res.status(404).json({ error: "unknown agent" });
       return;
     }
-    const settlement = takeSettlement(req.header("payment-signature") ?? req.header("x-payment"));
+    const paymentHeader = req.header("payment-signature") ?? req.header("x-payment");
+    const settlement = takeSettlement(paymentHeader);
     if (settlement === undefined) {
       // The handler only runs after a settled payment; no record means the
-      // linking between afterSettle and this request failed.
+      // linking between afterSettle and this request failed. The payment was
+      // taken, so leave a trace; a hash, because the header is a signed payment.
+      const headerHash = paymentHeader ? createHash("sha256").update(paymentHeader).digest("hex") : "none";
+      console.error(`[${agent.record.name}] paid but no settlement linked: payment header sha256 ${headerHash}`);
       res.status(503).json({ error: "no settlement" });
       return;
     }
