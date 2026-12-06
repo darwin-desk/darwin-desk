@@ -11,8 +11,17 @@ ETHGlobal allows open-source libraries and starter kits as long as their use is 
 | `viem` | `^2.58.8` | MIT | `packages/ens`, `packages/sdk`, `apps/fleet`, `apps/trader` | Sepolia ENSv2 contract reads/writes, ABI encoding/decoding for SaucerSwap V2 Quoter & Router |
 | `zod` | `^4.6.7` | MIT | `packages/shared`, `apps/trader` | Runtime schema validation and JSON Schema generation for LLM structured output |
 | `express` | `^5.3.0` | MIT | `apps/api` | HTTP server for seller routes, quotes, reads and evolution trigger |
-| `next`, `react`, `react-dom` | `16.5.0` / `19.3.1` | MIT | `apps/web` | Server-rendered monitoring panel (side-by-side scene, fleet, ledgers, lineage, stats) |
+| `next`, `react`, `react-dom` | `16.5.0` / `19.3.1` | MIT | `apps/web` | Server-rendered site: the story and guide pages, and the monitoring panel at `/panel` (fleet, ledgers, lineage, stats) |
 | `typescript` | `^7.0.2` | Apache-2.0 | Root (`devDependencies`) | Static type checking (`pnpm typecheck`) |
+| `@types/node`, `@types/express`, `@types/react`, `@types/react-dom` | `^22` / as locked | MIT | Root, `apps/api`, `apps/web` (`devDependencies`) | Type declarations only |
+
+## Fonts
+
+| Font | License | Used in | How it is loaded |
+| :-- | :-- | :-- | :-- |
+| Syne | SIL Open Font License 1.1 | `apps/web` story and guide pages (headings) | `next/font/google`, self-hosted at build time |
+| DM Sans | SIL Open Font License 1.1 | `apps/web` story and guide pages (body) | `next/font/google` |
+| DM Mono | SIL Open Font License 1.1 | `apps/web` story and guide pages (figures, code) | `next/font/google` |
 
 ## External services & protocols
 
