@@ -45,6 +45,8 @@ export interface AppDeps {
   previewEvolution?: () => Promise<unknown>;
   /** Bearer token guarding the trigger and the trader controls; the server passes DARWIN_ADMIN_TOKEN. */
   adminToken?: string;
+  /** Deployed commit for /health; the server passes GIT_SHA. */
+  commit?: string;
   /** data/trader-control.json, shared with the trader; unset disables /v1/trader/control routes. */
   traderControlPath?: string;
   /** data/fleet.json; with mirrorUrl, enables the price change after each sale (SPEC.md §5). */
@@ -176,6 +178,7 @@ export function createApp(deps: AppDeps): express.Express {
       ok: true,
       agents: deps.fleet.agents.filter((agent) => agent.record.status === "alive").length,
       uptimeSeconds: Math.floor(process.uptime()),
+      commit: deps.commit || "unknown",
     });
   });
 
@@ -379,6 +382,11 @@ export function createApp(deps: AppDeps): express.Express {
       await publishSwallowing(agent, paidNotDelivered(agent, payer, settlement.transaction, ts));
       res.status(503).json({ error: "delivery failed", txId: settlement.transaction });
     }
+  });
+
+  // Registered last: anything no route above answered gets JSON, not Express's HTML page.
+  app.use((_req, res) => {
+    res.status(404).json({ error: "not found" });
   });
 
   return app;

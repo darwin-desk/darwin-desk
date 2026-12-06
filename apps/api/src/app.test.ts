@@ -4,7 +4,7 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Client } from "@hiero-ledger/sdk";
-import { createApp } from "./app.ts";
+import { createApp, type AppDeps } from "./app.ts";
 import type { Fleet } from "./fleet.ts";
 
 const fleet: Fleet = {
@@ -41,7 +41,7 @@ const fleet: Fleet = {
 };
 
 // The paid route is never hit here, so the Hedera client can be a stub.
-async function withApp(handler: (port: number) => Promise<void>): Promise<void> {
+async function withApp(handler: (port: number) => Promise<void>, extra: Partial<AppDeps> = {}): Promise<void> {
   const app = createApp({
     fleet,
     hedera: {} as unknown as Client,
@@ -50,6 +50,7 @@ async function withApp(handler: (port: number) => Promise<void>): Promise<void> 
     mirrorUrl: "https://mirror-app.test",
     latestSignal: async () => null,
     now: () => new Date("2026-12-04T12:00:00Z"),
+    ...extra,
   });
   const server = app.listen(0);
   await new Promise<void>((done) => server.once("listening", done));
@@ -174,11 +175,28 @@ test("GET /health answers ok with the alive agent count and the uptime", async (
   await withApp(async (port) => {
     const res = await fetch(`http://127.0.0.1:${port}/health`);
     assert.equal(res.status, 200);
-    const body = (await res.json()) as { ok: boolean; agents: number; uptimeSeconds: number };
+    const body = (await res.json()) as { ok: boolean; agents: number; uptimeSeconds: number; commit: string };
     assert.equal(body.ok, true);
     assert.equal(body.agents, 1);
     assert.ok(Number.isInteger(body.uptimeSeconds));
     assert.ok(body.uptimeSeconds >= 0);
+    assert.equal(body.commit, "unknown");
+  });
+  await withApp(
+    async (port) => {
+      const body = (await (await fetch(`http://127.0.0.1:${port}/health`)).json()) as { commit: string };
+      assert.equal(body.commit, "abc1234");
+    },
+    { commit: "abc1234" },
+  );
+});
+
+test("an unknown route answers JSON 404, not Express's HTML page", async () => {
+  await withApp(async (port) => {
+    const res = await fetch(`http://127.0.0.1:${port}/v1/nonexistent`);
+    assert.equal(res.status, 404);
+    assert.match(res.headers.get("content-type") ?? "", /application\/json/);
+    assert.deepEqual(await res.json(), { error: "not found" });
   });
 });
 
