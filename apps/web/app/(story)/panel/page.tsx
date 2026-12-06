@@ -13,16 +13,18 @@ const LEDGER_ROWS = 25;
 
 export const metadata: Metadata = {
   title: "Darwin Desk — live panel",
-  description: "Counters, fleet, lineage and per-agent ledgers read from the API, ENS and Hedera on every request.",
+  description: "Counters, fleet, lineage and per-agent ledgers read from the API, ENS and Hedera, refreshed every 30 seconds.",
 };
 
-// Rendered per request: the fleet changes as agents are born and retired.
-export const dynamic = "force-dynamic";
+// Re-rendered at most every 30 s: rendering reads ENS and several mirror pages, and the
+// fleet changes on a scale of hours. A visitor sees data up to 30 s old.
+export const revalidate = 30;
+const FETCH_CACHE = { next: { revalidate: 30 } };
 
 // GET an API read endpoint; a string is the error to show in that section.
 async function readApi<T>(path: string, parse: (body: unknown) => T): Promise<T | string> {
   try {
-    const res = await fetch(`${API_URL}${path}`, { cache: "no-store" });
+    const res = await fetch(`${API_URL}${path}`, FETCH_CACHE);
     if (!res.ok) return `GET ${path} answered HTTP ${res.status}`;
     return parse(await res.json());
   } catch (error) {
@@ -50,7 +52,7 @@ async function loadEns(): Promise<{ agents: EnsAgentProfile[]; ledgers: AgentLed
         // Newest first; the shared reader pages oldest first, and reconciliation writes every minute.
         const res = await fetch(
           `${MIRROR_URL}/api/v1/topics/${agent.ledgerTopicId}/messages?order=desc&limit=${LEDGER_ROWS}`,
-          { cache: "no-store" },
+          FETCH_CACHE,
         );
         if (res.status === 404) return { ensName: agent.ensName, topicId: agent.ledgerTopicId, events: [] };
         if (!res.ok) throw new Error(`mirror HTTP ${res.status} for topic ${agent.ledgerTopicId}`);
@@ -86,7 +88,7 @@ async function loadEns(): Promise<{ agents: EnsAgentProfile[]; ledgers: AgentLed
 async function latestSale(topicId: string): Promise<LedgerEvent | null> {
   let next: string | null = `/api/v1/topics/${topicId}/messages?order=desc&limit=100`;
   for (let page = 0; page < 5 && next !== null; page++) {
-    const res = await fetch(`${MIRROR_URL}${next}`, { cache: "no-store" });
+    const res = await fetch(`${MIRROR_URL}${next}`, FETCH_CACHE);
     if (!res.ok) return null;
     const body = (await res.json()) as { messages?: { message?: unknown }[]; links?: { next?: string | null } };
     for (const m of body.messages ?? []) {
@@ -317,7 +319,7 @@ export default async function Home() {
         <span className="dd-kick is-proof">LIVE PANEL · HEDERA TESTNET</span>
         <h1>The raw records.</h1>
         <p className="dd-lead">
-          Fleet, decisions and counters come from the API; agents and ledgers are read from ENS and HCS on every request.
+          Fleet, decisions and counters come from the API; agents and ledgers are read from ENS and HCS. Refreshed every 30 seconds.
         </p>
       <Counters stats={stats} />
       <Scene failed={failed} naiveSale={naiveSale} />
