@@ -28,7 +28,7 @@ export function Agent({ kind, size }: { kind: AgentKind; size: number }) {
     );
   }
 
-  // flow-g1 is born from the Tracker: same body, hue-shifted (the mutation).
+  // flow-g1 is born from the Tracker: same body, hue-shifted (the mutation), with a G1 badge.
   const look: Look = kind === "newborn" ? "tracker" : kind;
   const [body, dark, blink] = LOOKS[look];
 
@@ -82,6 +82,14 @@ export function Agent({ kind, size }: { kind: AgentKind; size: number }) {
         )}
         {look === "visitor" && <rect className="a-wave" x={5} y={25} width={5} height={12} rx={1} fill={body} />}
       </g>
+      {kind === "newborn" && (
+        <g>
+          <rect x={42} y={1} width={19} height={12} rx={3} fill="#FFFFFF" stroke="#CFDDD7" strokeWidth={0.8} />
+          <text x={51.5} y={9.6} textAnchor="middle" fontSize={8} fontWeight={500} fill={INK} style={{ fontFamily: "var(--dd-font-mono)" }}>
+            G1
+          </text>
+        </g>
+      )}
     </svg>
   );
 }

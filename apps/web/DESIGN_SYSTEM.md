@@ -1,8 +1,7 @@
 # Darwin Desk — design system
 
-Derived only from `design/` (`paletler/design-tokens.css`, `paletler/palet.md`, `paletler/stil-rehberi.html`,
-`site/darwin-desk-site.html`, `karakterler/*.svg`, `frontend-devir-paketi.md`). If this file and `design/`
-disagree, `design/` wins; within `frontend-devir-paketi.md` the "6 Ara güncellemesi" block wins.
+Derived from the Darwin Desk design package (tokens, style guide, site template and character SVGs).
+The package itself is kept outside the repo; this file is the in-repo reference.
 
 Palette P6 "Clinical Mint" · type F5 (Syne / DM Sans / DM Mono) · background B4 (contour rings).
 The `/story` page ships the light theme only; dark values are listed for later.
@@ -10,6 +9,7 @@ The `/story` page ships the light theme only; dark values are listed for later.
 ## 1. Color tokens
 
 Each color has one meaning. Character colors are identity only and carry no UI meaning.
+Small text in the refuse color uses `--dd-refuse-text`; `--dd-refuse` is for borders, lines and large figures.
 
 | Role | Variable | Light | Dark |
 | :-- | :-- | :-- | :-- |
@@ -40,7 +40,7 @@ Each color has one meaning. Character colors are identity only and carry no UI m
 | Inspector | #4F6FE0 | #2C47A8 |
 | Visitor | #9B87E8 | #6550B8 |
 | Retired (ghost) | #B9C4C0 | #8A9893 |
-| Newborn | Tracker + `hue-rotate(-40deg) saturate(1.15)` | — |
+| Newborn | Tracker + `hue-rotate(35deg) saturate(1.15)`, plus a "G1" badge | — |
 
 Shared: eyes/mouth #0F2623, eye glint and body highlight #FFFFFF (highlight at 25 % opacity).
 
@@ -87,13 +87,14 @@ Copy tone: English, lab notebook — short, present tense, numbers with units, n
 `position: sticky; top: 0`, `--dd-header` background, 6px backdrop blur, bottom border `--dd-line`.
 Left: Scout 30px + "Darwin Desk". Center: Earn · Verify · Evolve · Proof · Buy → `#step-1…5`.
 Right: blinking money dot + "Fleet live", dark button "Skip to live" → `#step-5`.
+Below 640px the nav links are hidden; logo and "Skip to live" stay.
 Buttons: padding 10px 14px, radius 10px, `--dd-text` background, `--dd-bg` text, DM Mono 500 13px.
 Ghost variant: transparent, 1px `--dd-line` border.
 
 ### Hero (`step-0`)
 Kicker (muted) → H1 → lead paragraph → pulse line → three pills.
 Pulse: card background, 1px border, radius 12px, padding 12px 14px, DM Mono 13px, blinking money dot.
-Pills: radius 999px, 1px `currentColor` border, padding 10px 14px, 14px text; colors proof / money / refuse.
+Pills: radius 999px, 1px `currentColor` border, padding 10px 14px, 14px text; colors proof / money / refuse (refuse pill: `--dd-refuse-text` text, `--dd-refuse` border).
 
 ### Agent
 `<Agent kind size />`, kinds `scout | tracker | control | inspector | visitor | ghost | newborn`.
@@ -107,7 +108,7 @@ SVG `viewBox 0 0 64 64`, `overflow: visible`. Shared body: two legs, hexagonal b
 | inspector | trader (buyer) · INSPECTOR | breathe; eyes look left/right |
 | visitor | external buyer · VISITOR | breathe; arm waves |
 | ghost | retired control · RETIRED | floats; X eyes; no breathe |
-| newborn | flow-g1, born from Tracker · NEWBORN | hops; Tracker body with hue shift |
+| newborn | flow-g1, born from Tracker · NEWBORN | hops; Tracker body with hue shift and G1 badge |
 
 Every kind blinks with its own delay (0 / 0.7 / 1.3 / 2.1s). Below the figure: role (10px, uppercase,
 role color) and ENS name (12px).
@@ -148,12 +149,11 @@ Seller list: card, rows 12px 14px, DM Mono 13px, row dividers `--dd-line`.
 - Durations 0.4–3s (ring pan 14s); calm. Blink, sway and slide stay within 2px.
 - Motion never hides proof: event cards and links stay readable.
 - `prefers-reduced-motion: reduce` stops every animation and transition.
-- Never cut: VERIFY_FAILED badge and the retire/born transition.
 
 ## 7. Content rules that affect design
 
 - Real ENS names: `*.darwin-desk-s3-5bf212.eth` (template's `*.darwin.eth` are placeholders).
 - Numbers, tx ids and prices only from real data; otherwise a visible placeholder + `TODO(data)`.
-  Rows with no real data (e.g. 0 external buyers, LOSS_MAKING not yet seen live) are hidden.
+  Rows with no real data behind them (e.g. 0 external buyers, an event type that has not happened) are hidden.
 - Public site is read-only: no Approve or Emergency Stop button.
 - No generic AI look: no neon purple-blue gradients, glow or decorative icons.
