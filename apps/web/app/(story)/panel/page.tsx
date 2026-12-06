@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { createEnsPublicClient, listAgents, readEnsEnv, type EnsAgentProfile } from "@darwin/ens";
 import { decodeTopicMessage } from "@darwin/hedera";
 import { AgentRecord, LedgerEvent, LineageEvent, TraderDecision, type Claim } from "@darwin/shared";
@@ -9,6 +10,11 @@ const HASHSCAN = "https://hashscan.io/testnet";
 const API_URL = process.env["DARWIN_API_URL"] ?? "http://localhost:4021";
 const MIRROR_URL = process.env["HEDERA_MIRROR_TESTNET"] ?? "https://testnet.mirrornode.hedera.com";
 const LEDGER_ROWS = 25;
+
+export const metadata: Metadata = {
+  title: "Darwin Desk — live panel",
+  description: "Counters, fleet, lineage and per-agent ledgers read from the API, ENS and Hedera on every request.",
+};
 
 // Rendered per request: the fleet changes as agents are born and retired.
 export const dynamic = "force-dynamic";
