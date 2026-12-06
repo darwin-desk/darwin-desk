@@ -108,8 +108,8 @@
   }
 }
 
-/* Page-wide backdrop for the panel: soft contour rings and two faint washes in the chapter colours.
-   The softness comes from gradient stops, not a filter, and only transform moves. */
+/* Page-wide backdrop for the panel: contour rings and two faint washes in the chapter colours,
+   blurred. The layer's content never changes, so the blur is painted once and only transform moves. */
 .dd-panel {
   position: relative;
   isolation: isolate;
@@ -124,6 +124,7 @@
     radial-gradient(circle at 80% 70%, color-mix(in srgb, var(--dd-proof) 9%, transparent), transparent 46%),
     repeating-radial-gradient(circle at 30% 35%, transparent 0 20px, color-mix(in srgb, var(--dd-money) 9%, transparent) 23px, transparent 28px),
     repeating-radial-gradient(circle at 75% 72%, transparent 0 24px, color-mix(in srgb, var(--dd-proof) 7%, transparent) 27px, transparent 32px);
+  filter: blur(5px);
   animation: dd-ambient-pan 24s ease-in-out infinite;
 }
 @keyframes dd-ambient-pan {
