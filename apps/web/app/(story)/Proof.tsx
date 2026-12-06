@@ -53,6 +53,12 @@ export function Proof({
             </div>
           ))}
       </div>
+      {stats?.internalRevenue != null && stats.externalRevenue != null && (
+        <p className="dd-note">
+          Most sales are our own buyers paying our own sellers: {stats.internalRevenue.toFixed(2)} HBAR from them,{" "}
+          {stats.externalRevenue} HBAR from the one buyer we do not run.
+        </p>
+      )}
       {stats === null && <p className="dd-note">The API did not answer, so the counters are not shown.</p>}
       {/* Read only on the public site: no approve or emergency-stop control here. */}
       <div className="dd-box">
