@@ -79,6 +79,27 @@ async function loadEns(): Promise<{ agents: EnsAgentProfile[]; ledgers: AgentLed
   }
 }
 
+// The newest INBOUND_SALE on a ledger topic, paging back from the newest message: a retired seller's
+// last sale sits behind its later cost records (control's is more than 100 messages back).
+async function latestSale(topicId: string): Promise<LedgerEvent | null> {
+  let next: string | null = `/api/v1/topics/${topicId}/messages?order=desc&limit=100`;
+  for (let page = 0; page < 5 && next !== null; page++) {
+    const res = await fetch(`${MIRROR_URL}${next}`, { cache: "no-store" });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { messages?: { message?: unknown }[]; links?: { next?: string | null } };
+    for (const m of body.messages ?? []) {
+      try {
+        const event = decodeTopicMessage(String(m.message), LedgerEvent.parse);
+        if (event.direction === "INBOUND_SALE") return event;
+      } catch {
+        // not a ledger event
+      }
+    }
+    next = body.links?.next ?? null;
+  }
+  return null;
+}
+
 function TxLink({ txId }: { txId: string | null }) {
   if (txId === null) return <span className="muted">—</span>;
   return (
@@ -93,34 +114,26 @@ const hbar = (n: number) => `${n > 0 ? "+" : ""}${n.toFixed(3)} HBAR`;
 const pct = (n: number) => `${Math.round(n * 100)}%`;
 const claimText = (c: Claim) => `net ${hbar(c.netPnl)}, accuracy ${pct(c.accuracy)}`;
 
-// Darwin side: the trader's latest VERIFY_FAILED decision. Naive side: the latest sale on that
-// seller's ledger; the Darwin trader never paid it, so the payer is a buyer that did not verify.
-function Scene({ decisions, ledgers }: { decisions: TraderDecision[] | string; ledgers: AgentLedger[] | string }) {
-  if (typeof decisions === "string") {
+// Darwin side: the trader's latest VERIFY_FAILED decision against the control agent. Naive side: the
+// latest sale on that seller's ledger; the Darwin trader never paid it, so the payer is a buyer that did not verify.
+function Scene({ failed, naiveSale }: { failed: TraderDecision | null | string; naiveSale: LedgerEvent | null }) {
+  if (typeof failed === "string") {
     return (
       <section>
         <h2>Same seller, same claim</h2>
-        <p className="bad">{decisions}</p>
+        <p className="bad">{failed}</p>
       </section>
     );
   }
-  const failed = decisions.find((d) => d.action === "VERIFY_FAILED" && d.claimCheck !== null);
   const check = failed?.claimCheck;
   if (!failed || !check) {
     return (
       <section>
         <h2>Same seller, same claim</h2>
-        <p className="muted">
-          None of the trader&apos;s latest decisions is a VERIFY_FAILED: the control agent is retired. Its last refusal is{" "}
-          <a href={`${MIRROR_URL}/api/v1/topics/0.0.11730786/messages/197`} target="_blank" rel="noreferrer">
-            decisions #197 ↗
-          </a>
-        </p>
+        <p className="muted">The trader has not logged a VERIFY_FAILED against the control agent yet.</p>
       </section>
     );
   }
-  const sellerLedger = typeof ledgers === "string" ? undefined : ledgers.find((l) => l.ensName === failed.seller);
-  const naiveSale = sellerLedger?.events.find((e) => e.direction === "INBOUND_SALE");
   return (
     <section>
       <h2>Same seller, same claim</h2>
@@ -276,11 +289,25 @@ export default async function Home() {
   const [fleet, ens, decisions, stats, lineage] = await Promise.all([
     readApi("/v1/fleet", (body) => AgentRecord.array().parse((body as { agents?: unknown }).agents)),
     loadEns(),
-    readApi("/v1/trader/decisions", (body) => TraderDecision.array().parse((body as { decisions?: unknown }).decisions)),
+    // Filtered by the API: the last VERIFY_FAILED can be older than the newest 100 decisions.
+    readApi("/v1/trader/decisions?action=VERIFY_FAILED", (body) =>
+      TraderDecision.array().parse((body as { decisions?: unknown }).decisions),
+    ),
     readApi<Stats>("/v1/stats", parseStats),
     readApi("/v1/lineage", (body) => LineageEvent.array().parse((body as { events?: unknown }).events)),
   ]);
   const ledgers = typeof ens === "string" ? ens : ens.ledgers;
+  // Only the control agent: earlier VERIFY_FAILED records against honest sellers were false failures (README).
+  const failed =
+    typeof decisions === "string"
+      ? decisions
+      : (decisions.find((d) => d.seller?.startsWith("control.") && d.claimCheck !== null) ?? null);
+  let naiveSale: LedgerEvent | null = null;
+  if (failed !== null && typeof failed !== "string" && typeof ens !== "string") {
+    // The seller's ledger topic comes from ENS; a retired seller has no ledger in `ledgers`.
+    const topicId = ens.agents.find((agent) => agent.ensName === failed.seller)?.ledgerTopicId;
+    naiveSale = topicId ? await latestSale(topicId).catch(() => null) : null;
+  }
   return (
     <>
       <Header />
@@ -291,7 +318,7 @@ export default async function Home() {
           Fleet, decisions and counters come from the API; agents and ledgers are read from ENS and HCS on every request.
         </p>
       <Counters stats={stats} />
-      <Scene decisions={decisions} ledgers={ledgers} />
+      <Scene failed={failed} naiveSale={naiveSale} />
       <Fleet fleet={fleet} />
       <Lineage agents={typeof ens === "string" ? ens : ens.agents} events={lineage} />
       {typeof ledgers === "string" ? (
