@@ -31,6 +31,7 @@ const DEFAULT_MIRROR_URL = "https://testnet.mirrornode.hedera.com";
 const CACHE_TTL_MS = 15_000;
 // Tiny on purpose: clear wholesale rather than growing without bound.
 const CACHE_MAX_ENTRIES = 256;
+const LEDGER_LIMIT_MAX = 500;
 
 // readTopicJson (and, through it, the ENS verify helper) call the global
 // fetch, so wrapping globalThis.fetch for mirror URLs is the one place every
@@ -125,15 +126,21 @@ export function registerReadRoutes(app: express.Express, deps: ReadDeps): void {
     return fallback;
   };
 
+  // Optional ?limit=N keeps the newest N events, still oldest-first; without it the whole ledger.
   app.get("/v1/agents/:name/ledger", async (req, res) => {
     const agent = anyAgent(req.params.name);
     if (!agent) {
       res.status(404).json({ error: "unknown agent" });
       return;
     }
+    const limit = req.query.limit === undefined ? undefined : Number(req.query.limit);
+    if (limit !== undefined && !(Number.isInteger(limit) && limit >= 1 && limit <= LEDGER_LIMIT_MAX)) {
+      res.status(400).json({ error: `limit must be an integer from 1 to ${LEDGER_LIMIT_MAX}` });
+      return;
+    }
     try {
       const events = await readAllTopicValues<LedgerEventType>(mirrorUrl, agent.ledgerTopicId, LedgerEvent.parse);
-      res.json({ agent: agent.record.name, events });
+      res.json({ agent: agent.record.name, events: limit === undefined ? events : events.slice(-limit) });
     } catch (error) {
       res.status(500).json({ error: errorMessage(error, "ledger read failed") });
     }
