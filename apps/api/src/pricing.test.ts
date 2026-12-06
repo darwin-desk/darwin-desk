@@ -195,6 +195,81 @@ test("a 0.01 price with a 0.01 fresh check is LOSS_MAKING and reprices by repric
   assert.equal(change?.price, 0.0144);
   assert.equal(change?.event?.reconciliation, "LOSS_MAKING");
   assert.equal(change?.event?.action_taken, "AUTO_REPRICE 0.01 -> 0.0144");
-  // Without the check the same ledger covers its cost and the price stays.
-  assert.equal(autoPrice(agentWith("BALANCED"), ledgerWithFreshCheck(), NOW, "reprice_x", 0), null);
+  // A sale that reused the check pays nothing itself; its cost per sale is still the
+  // ledger's latest paid check over the sales one check served (here one).
+  assert.equal(autoPrice(agentWith("BALANCED"), ledgerWithFreshCheck(), NOW, "reprice_x", 0)?.price, 0.0144);
+});
+
+// Completed periods 08:00-10:00 and 10:00-12:00 (NOW is 12:30): `salesA` and `salesB`
+// sales, one paid 0.01 fresh check in the first, an optional model cost, no other costs.
+function demandLedger(salesA: number, salesB: number, modelCost = 0): LedgerEvent[] {
+  const common = { agent: "news.darwin.eth", runwayCalls: 0, mode: "BALANCED" as Mode };
+  const sale = (id: string, ts: string) =>
+    buildSaleEvent({
+      ...common,
+      intentId: id,
+      counterparty: "0.0.7777",
+      counterpartyType: "EXTERNAL",
+      quoted: 0.01,
+      authorized: 0.01,
+      settled: 0.01,
+      marginalCost: 0,
+      allocatedFixedCost: 0,
+      stale: false,
+      txId: `${id}@1`,
+      ts,
+    });
+  const check = (id: string, ts: string, txId: string | null) => ({
+    ...buildCostEvent({ ...common, intentId: id, vendor: HBAR402_PAY_TO, estimated: 0.01, cap: 0.01, settled: 0.01, txId: txId ?? "-", ts }),
+    tx_id: txId,
+    reconciliation: txId === null ? ("UNVERIFIED" as const) : ("MATCH" as const),
+  });
+  return [
+    ...(modelCost > 0
+      ? [buildCostEvent({ ...common, intentId: "m1", vendor: "0.0.9000", estimated: modelCost, cap: modelCost, settled: modelCost, txId: "0.0.5001@9", ts: "2026-12-04T08:05:00Z" })]
+      : []),
+    check("fresh_a0", "2026-12-04T08:10:00Z", "0.0.9185802@1"),
+    // Timed out without a tx id: a cost, but not a check that served sales.
+    check("fresh_t0", "2026-12-04T10:10:00Z", null),
+    ...Array.from({ length: salesA }, (_, i) => sale(`a${i}`, "2026-12-04T08:10:00Z")),
+    ...Array.from({ length: salesB }, (_, i) => sale(`b${i}`, "2026-12-04T10:10:00Z")),
+  ];
+}
+
+const agentAt = (price: number, pricePolicy: "demand" | "fixed" = "demand") => {
+  const agent = agentWith("BALANCED", pricePolicy);
+  return { ...agent, record: { ...agent.record, price } };
+};
+
+test("autoPrice divides the fresh check's cost by the sales one paid check served", () => {
+  // 3 sales, 1 paid check (the unproven one does not count): 0.01 / 3 per sale; the
+  // 0.002 model call over 3 expected sales. A 0.003 price is below that, so it reprices.
+  const change = autoPrice(agentAt(0.003), demandLedger(3, 0, 0.002).filter((e) => !e.intent_id.startsWith("b")), NOW, "reprice_x", 0);
+  assert.equal(change?.event?.marginal_cost, 0.00333333);
+  assert.equal(change?.price, 0.0048); // (0.00333333 + 0.002 / 3) x 1.2, rounded up to a tinybar
+});
+
+test("autoPrice steps a demand price down while sales fall, and stops at the cost floor", () => {
+  // 3 then 1 sale: the last period is below the average. 4 sales per check: marginal 0.0025,
+  // floor 0.0025 x 1.2 = 0.003.
+  const events = demandLedger(3, 1);
+  const prices: number[] = [];
+  let price = 0.01;
+  for (let change = autoPrice(agentAt(price), events, NOW, "reprice_x", 0); change !== null; change = autoPrice(agentAt(price), events, NOW, "reprice_x", 0)) {
+    assert.equal(change.event, null);
+    price = change.price;
+    prices.push(price);
+  }
+  assert.deepEqual(prices.slice(0, 3), [0.009, 0.0081, 0.00729]);
+  assert.equal(prices.at(-1), 0.003);
+  assert.ok(prices.length < 20);
+  // Sales holding at the average leave the price alone.
+  assert.equal(autoPrice(agentAt(0.01), demandLedger(2, 2), NOW, "reprice_x", 0), null);
+});
+
+test("autoPrice reprices a loss before any demand step, and leaves a fixed price alone", () => {
+  const change = autoPrice(agentAt(0.002), demandLedger(3, 1), NOW, "reprice_x", 0);
+  assert.equal(change?.price, 0.003);
+  assert.equal(change?.event?.reconciliation, "LOSS_MAKING");
+  assert.equal(autoPrice(agentAt(0.01, "fixed"), demandLedger(3, 1), NOW, "reprice_x", 0), null);
 });
