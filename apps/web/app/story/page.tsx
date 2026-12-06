@@ -1,3 +1,4 @@
+import { Buy } from "./Buy";
 import { Earn } from "./Earn";
 import { Evolve } from "./Evolve";
 import { Header } from "./Header";
@@ -17,6 +18,7 @@ export default function StoryPage() {
           <Verify />
           <Evolve />
           <Proof />
+          <Buy />
         </div>
         <aside className="dd-side" aria-label="Fleet stage">
           <Stage />
