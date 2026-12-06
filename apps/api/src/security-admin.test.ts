@@ -143,3 +143,10 @@ test("the trader control read never needs the token and never returns it", async
     assert.ok(!(await res.text()).includes(TOKEN));
   });
 });
+
+test("responses do not advertise the framework (x-powered-by)", async () => {
+  await withServer({}, async (url) => {
+    const res = await fetch(`${url}/health`);
+    assert.equal(res.headers.get("x-powered-by"), null);
+  });
+});
