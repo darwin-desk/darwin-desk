@@ -5,6 +5,7 @@ import { AgentRecord, LedgerEvent, LineageEvent, TraderDecision, type Claim } fr
 import { Counters, Lineage, parseStats, type Stats } from "../../lineage.tsx";
 import { Footer } from "../Footer";
 import { Header } from "../Header";
+import { AutoRefresh } from "./AutoRefresh";
 
 const HASHSCAN = "https://hashscan.io/testnet";
 const API_URL = process.env["DARWIN_API_URL"] ?? "http://localhost:4021";
@@ -261,8 +262,10 @@ function Ledger({ ensName, topicId, events }: AgentLedger) {
             </tr>
           </thead>
           <tbody>
-            {events.map((e, i) => (
-              <tr key={`${e.intent_id}-${i}`}>
+            {events.map((e) => (
+              // One row per intent, so a refresh keeps existing rows mounted; a row first seen within
+              // 90 s of its record (the mirror node lags) is highlighted once.
+              <tr key={e.intent_id} className={Date.now() - Date.parse(e.ts) < 90_000 ? "is-fresh" : undefined}>
                 <td className="mono">{e.ts.slice(11, 19)}</td>
                 <td>{e.direction === "INBOUND_SALE" ? "sale" : "cost"}</td>
                 <td>
@@ -319,6 +322,7 @@ export default async function Home() {
         <p className="dd-lead">
           Fleet, decisions and counters come from the API; agents and ledgers are read from ENS and HCS on every request.
         </p>
+        <AutoRefresh renderedAt={Date.now()} />
       <Counters stats={stats} />
       <Scene failed={failed} naiveSale={naiveSale} />
       <Fleet fleet={fleet} />
