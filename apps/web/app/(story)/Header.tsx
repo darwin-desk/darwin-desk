@@ -1,4 +1,5 @@
 import { Agent } from "./Agent";
+import { ThemeToggle } from "./Theme";
 
 // `live` is the number of agents alive while the trader is still writing to HCS; 0 hides the label.
 export function Header({ live = 0 }: { live?: number }) {
@@ -19,6 +20,7 @@ export function Header({ live = 0 }: { live?: number }) {
         </nav>
         <div className="dd-right">
           {live > 0 && <span className="dd-live">{live} agents live</span>}
+          <ThemeToggle />
           <a className="dd-btn" href="/guide">
             Verify it yourself
           </a>

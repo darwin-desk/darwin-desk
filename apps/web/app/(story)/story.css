@@ -1,33 +1,33 @@
-/* Darwin Desk story page. Tokens from design/paletler/design-tokens.css, light theme only.
+/* Darwin Desk story page. Light tokens from design/paletler/design-tokens.css, with a dark counterpart.
    Scoped with :has(.dd-story) so the existing / page and globals.css stay untouched. */
 
 :root:has(.dd-story) {
-  --dd-bg: #EAF1EE;
-  --dd-card: #FFFFFF;
-  --dd-line: #CFDDD7;
-  --dd-text: #0F2623;
-  --dd-muted: #4D6762;
-  --dd-money: #0B7A68;
-  --dd-proof: #3B5BDB;
-  --dd-refuse: #C93F33;
-  --dd-refuse-bg: #FBEDEB;
-  --dd-refuse-text: #A8392F;
-  --dd-header: rgba(234, 241, 238, 0.92);
-  --dd-pill: rgba(255, 255, 255, 0.94);
-  --dd-code-bg: #0F2623;
+  /* light-dark() follows color-scheme: the system setting, or the header toggle's data-theme override */
+  color-scheme: light dark;
+  &[data-theme="light"] { color-scheme: light; }
+  &[data-theme="dark"] { color-scheme: dark; }
+
+  --dd-bg: light-dark(#EAF1EE, #0B1614);
+  --dd-card: light-dark(#FFFFFF, #12211E);
+  --dd-line: light-dark(#CFDDD7, #22382F);
+  --dd-text: light-dark(#0F2623, #E3F0EC);
+  --dd-muted: light-dark(#4D6762, #8FAAA3);
+  --dd-money: light-dark(#0B7A68, #3FC9AA);
+  --dd-proof: light-dark(#3B5BDB, #8AA2FF);
+  --dd-refuse: light-dark(#C93F33, #FF7A6B);
+  --dd-refuse-bg: light-dark(#FBEDEB, #2A1512);
+  --dd-refuse-text: light-dark(#A8392F, #FF9A8E);
+  --dd-header: light-dark(rgba(234, 241, 238, 0.92), rgba(11, 22, 20, 0.92));
+  --dd-pill: light-dark(rgba(255, 255, 255, 0.94), rgba(18, 33, 30, 0.94));
+  --dd-code-bg: light-dark(#0F2623, #06100E);
   --dd-code-fg: #EAF1EE;
-  --dd-violet: #6550B8;
-  --dd-ochre: #9A6A12;
-  --dd-ring-money: 11, 122, 104;
-  --dd-ring-proof: 59, 91, 219;
-  --dd-ring-refuse: 201, 63, 51;
+  --dd-violet: light-dark(#6550B8, #B3A4F2);
+  --dd-ochre: light-dark(#9A6A12, #E0A43A);
   --dd-radius-s: 8px;
   --dd-radius-m: 12px;
   --dd-radius-l: 24px;
   --dd-max-width: 1320px;
 
-  /* globals.css sets a light/dark system theme on :root; this page is light only */
-  color-scheme: light;
   background: var(--dd-bg);
   color: var(--dd-text);
   scroll-behavior: smooth;
@@ -312,7 +312,7 @@ body:has(.dd-story) {
   padding: 24px 0;
 }
 .dd-stage {
-  --dd-ring: var(--dd-ring-money);
+  --dd-ring: var(--dd-money);
   container-type: inline-size;
   position: relative;
   height: 620px;
@@ -335,8 +335,8 @@ body:has(.dd-story) {
   position: absolute;
   inset: 0;
 }
-.dd-stage[data-ring="proof"] { --dd-ring: var(--dd-ring-proof); }
-.dd-stage[data-ring="refuse"] { --dd-ring: var(--dd-ring-refuse); }
+.dd-stage[data-ring="proof"] { --dd-ring: var(--dd-proof); }
+.dd-stage[data-ring="refuse"] { --dd-ring: var(--dd-refuse); }
 .dd-cap {
   padding: 6px 10px;
   border-radius: var(--dd-radius-s);
@@ -477,8 +477,8 @@ body:has(.dd-story) {
   position: absolute;
   inset: -80px;
   background-image:
-    repeating-radial-gradient(circle at 30% 35%, rgba(var(--dd-ring), 0) 0 22px, rgba(var(--dd-ring), 0.14) 22px 23px),
-    repeating-radial-gradient(circle at 75% 72%, rgba(var(--dd-ring), 0) 0 26px, rgba(var(--dd-ring), 0.10) 26px 27px);
+    repeating-radial-gradient(circle at 30% 35%, transparent 0 22px, color-mix(in srgb, var(--dd-ring) 14%, transparent) 22px 23px),
+    repeating-radial-gradient(circle at 75% 72%, transparent 0 26px, color-mix(in srgb, var(--dd-ring) 10%, transparent) 26px 27px);
   animation: dd-pan 14s ease-in-out infinite;
   pointer-events: none;
 }
@@ -564,7 +564,8 @@ body:has(.dd-story) {
 .dd-agent.a-floaty { animation: dd-floaty 3s ease-in-out infinite; }
 
 /* ---------- motion ---------- */
-@keyframes dd-pan { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(-30px, -20px); } }
+@keyframes dd-pan { 0%, 100% { transform: translate(0, 0) scale(1); } 50% { transform: translate(-30px, -20px) scale(1.04); } }
+@keyframes dd-rise { from { opacity: 0; transform: translateY(8px); } }
 @keyframes dd-blink { 50% { opacity: 0.25; } }
 @keyframes dd-slidein { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes dd-ripple { from { transform: translate(-50%, -50%) scale(0.5); opacity: 0.7; } to { transform: translate(-50%, -50%) scale(2.6); opacity: 0; } }
@@ -652,5 +653,58 @@ body:has(.dd-story) {
 @media (max-width: 639px) {
   .dd-story .dd-guide h1 {
     font-size: 38px;
+  }
+}
+
+/* ---------- polish ---------- */
+.dd-theme {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid var(--dd-line);
+  background: transparent;
+  color: var(--dd-text);
+  font-size: 16px;
+  cursor: pointer;
+}
+.dd-story :is(a, button):focus-visible {
+  outline: 2px solid var(--dd-proof);
+  outline-offset: 2px;
+}
+.dd-story .dd-btn:hover {
+  background: var(--dd-money);
+  text-decoration: none;
+}
+.dd-story .dd-btn.is-ghost:hover,
+.dd-theme:hover,
+.dd-tabs button:hover,
+.dd-story a.dd-ev:hover {
+  border-color: var(--dd-text);
+  background: transparent;
+  text-decoration: none;
+}
+.dd-story .dd-pill:hover {
+  background: var(--dd-card);
+  text-decoration: none;
+}
+/* soft light in the chapter's colour behind the agents */
+.dd-canvas::before {
+  content: "";
+  position: absolute;
+  inset: 22%;
+  border-radius: 50%;
+  background: var(--dd-ring);
+  opacity: 0.09;
+  filter: blur(70px);
+  transition: background-color 0.8s;
+  pointer-events: none;
+}
+/* text and cards rise in as they enter the viewport; browsers without scroll-driven animations show them as they are */
+@supports (animation-timeline: view()) {
+  .dd-col section > *,
+  .dd-guide section {
+    animation: dd-rise linear both;
+    animation-timeline: view();
+    animation-range: entry 0% entry 35%;
   }
 }
