@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { ClaimCheck } from "@darwin/shared";
+import { AgentRecord, ClaimCheck } from "@darwin/shared";
 import { ENS_APP, HASHSCAN, messageUrl as message, PARENT, PUBLIC_API, TOPICS } from "../data";
 import { Footer } from "../Footer";
 import { Header } from "../Header";
@@ -36,9 +36,25 @@ async function liveCheck(name: string) {
   }
 }
 
+// Agent name -> status from GET /v1/fleet, so a retired agent's check is labelled; empty when the API does not answer.
+async function fleetStatus(): Promise<Map<string, AgentRecord["status"]>> {
+  try {
+    const res = await fetch(`${PUBLIC_API}/v1/fleet`, { next: { revalidate: 60 } });
+    if (!res.ok) return new Map();
+    const agents = AgentRecord.array().parse(((await res.json()) as { agents?: unknown }).agents);
+    return new Map(agents.map((agent) => [agent.name, agent.status]));
+  } catch {
+    return new Map();
+  }
+}
+
 // The six steps are fixed records a visitor can open; only the live check at the top is read per visit.
 export default async function GuidePage() {
-  const checks = (await Promise.all(["flow", "flow-g1", "news", "control"].map(liveCheck))).filter((c) => c !== null);
+  const [results, status] = await Promise.all([
+    Promise.all(["flow", "flow-g1", "news", "control"].map(liveCheck)),
+    fleetStatus(),
+  ]);
+  const checks = results.filter((c) => c !== null);
   return (
     <>
       <Header />
@@ -62,7 +78,10 @@ export default async function GuidePage() {
             <div className="dd-list">
               {checks.map(({ name, check }) => (
                 <div key={name}>
-                  <span>{name}</span>
+                  <span>
+                    {name}
+                    {status.get(name) === "retired" && <> <span className="badge dd-kick">retired</span></>}
+                  </span>
                   <span>
                     claims {check.claimed.netPnl} HBAR · ledger says {check.recomputed.netPnl} HBAR
                   </span>
