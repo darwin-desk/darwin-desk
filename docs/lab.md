@@ -31,6 +31,10 @@ seller's accuracy under the live trader's Beta(2, 1) prior; the live trader is a
 INTERNAL buyer (0.5 HBAR/day, 4 cycles/hour, never buys control-role agents); net
 ledger is external revenue − costs, because internal purchases are our own money.
 
+Unlike the live fleet, the Lab still counts INTERNAL revenue when it picks an agent's
+mode, so the trader's purchases can make a parent SURPLUS and allow a birth; live mode
+selection now counts only external and reciprocal revenue (`apps/fleet/src/mode.ts`).
+
 ## Result (2026-12-05 snapshot, 10 seeds)
 
 | Fleet | Net ledger, HBAR (95 % CI) | Survival % | Alive at end | Births (mean) | Accuracy % |
