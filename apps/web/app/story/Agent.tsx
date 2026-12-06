@@ -1,5 +1,5 @@
 // Characters from design/karakterler/*.svg; motion classes and keyframes live in story.css.
-type AgentKind = "scout" | "tracker" | "control" | "inspector" | "visitor" | "ghost" | "newborn";
+export type AgentKind = "scout" | "tracker" | "control" | "inspector" | "visitor" | "ghost" | "newborn";
 
 type Look = Exclude<AgentKind, "ghost" | "newborn">;
 
