@@ -6,7 +6,8 @@ import { useEffect, useRef, useState, useTransition } from "react";
 const EVERY_MS = 20_000;
 
 // Re-runs the server render of this page every 20 s while the tab is visible. `renderedAt` is the
-// server's render time: a new value means a refresh landed. Ages are measured on the client clock.
+// server's render time: a new value means a refresh landed. The page is cached for up to 30 s, so
+// the label shows the age of the data (since that render), not the time since this tab fetched it.
 export function AutoRefresh({ renderedAt }: { renderedAt: number }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -15,6 +16,8 @@ export function AutoRefresh({ renderedAt }: { renderedAt: number }) {
     return { landed: now, now };
   });
   const lastTry = useRef(0);
+  // The server and the first client render must print the same text, so the age starts at 0.
+  const [ticked, setTicked] = useState(false);
 
   useEffect(() => {
     const now = Date.now();
@@ -24,7 +27,9 @@ export function AutoRefresh({ renderedAt }: { renderedAt: number }) {
   useEffect(() => {
     // A hidden tab asks for nothing; becoming visible ticks at once, so a stale page refreshes right away.
     const tick = () => {
-      if (!document.hidden) setClock((c) => ({ ...c, now: Date.now() }));
+      if (document.hidden) return;
+      setTicked(true);
+      setClock((c) => ({ ...c, now: Date.now() }));
     };
     const id = setInterval(tick, 1000);
     document.addEventListener("visibilitychange", tick);
@@ -40,5 +45,7 @@ export function AutoRefresh({ renderedAt }: { renderedAt: number }) {
     startTransition(() => router.refresh());
   }, [clock, pending, router]);
 
-  return <span className="dd-live">Live · updated {Math.max(0, Math.round((clock.now - clock.landed) / 1000))}s ago</span>;
+  // Before the first tick `now` is the load time, which can sit before a later render; never show a negative age.
+  const age = ticked ? Math.max(0, Math.round((clock.now - renderedAt) / 1000)) : 0;
+  return <span className="dd-live">Live · data from {age}s ago</span>;
 }
