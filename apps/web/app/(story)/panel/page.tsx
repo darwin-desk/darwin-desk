@@ -126,7 +126,15 @@ const claimText = (c: Claim) => `net ${formatHbar(c.netPnl, "amount", { signed: 
 
 // Darwin side: the trader's latest VERIFY_FAILED decision against the control agent. Naive side: the
 // latest sale on that seller's ledger; the Darwin trader never paid it, so the payer is a buyer that did not verify.
-function Scene({ failed, naiveSale }: { failed: TraderDecision | null | string; naiveSale: LedgerEvent | null }) {
+function Scene({
+  failed,
+  naiveSale,
+  archived,
+}: {
+  failed: TraderDecision | null | string;
+  naiveSale: LedgerEvent | null;
+  archived: boolean;
+}) {
   if (typeof failed === "string") {
     return (
       <section>
@@ -147,6 +155,7 @@ function Scene({ failed, naiveSale }: { failed: TraderDecision | null | string; 
   return (
     <section>
       <h2>Same seller, same claim</h2>
+      {archived && <h3>Last refusal before control retired · 5 Dec</h3>}
       <p className="muted">
         {failed.seller} publishes its claim on ENS. The control agent is deliberately misconfigured.
       </p>
@@ -355,10 +364,18 @@ export default async function Home() {
   ]);
   const ledgers = typeof ens === "string" ? ens : ens.ledgers;
   // Only the control agent: earlier VERIFY_FAILED records against honest sellers were false failures (README).
-  const failed =
+  let failed =
     typeof decisions === "string"
       ? decisions
       : (decisions.find((d) => d.seller?.startsWith("control.") && d.claimCheck !== null) ?? null);
+  // No VERIFY_FAILED among the decisions the API returned: fall back to control's last one on HCS, decisions #197.
+  let archived = false;
+  if (failed === null) {
+    failed = await fetch(`${MIRROR_URL}/api/v1/topics/${TOPICS.decisions}/messages/197`, FETCH_CACHE)
+      .then(async (res) => (res.ok ? decodeTopicMessage(String(((await res.json()) as { message?: unknown }).message), TraderDecision.parse) : null))
+      .catch(() => null);
+    archived = failed !== null;
+  }
   let naiveSale: LedgerEvent | null = null;
   if (failed !== null && typeof failed !== "string" && typeof ens !== "string") {
     // The seller's ledger topic comes from ENS; a retired seller has no ledger in `ledgers`.
@@ -396,7 +413,7 @@ export default async function Home() {
           lastSale={lastSale}
         />
       )}
-      <Scene failed={failed} naiveSale={naiveSale} />
+      <Scene failed={failed} naiveSale={naiveSale} archived={archived} />
       <Fleet fleet={fleet} />
       <Lineage agents={typeof ens === "string" ? ens : ens.agents} events={lineage} />
       {typeof ledgers === "string" ? (
