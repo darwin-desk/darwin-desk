@@ -62,6 +62,10 @@ body:has(.dd-story) {
     font: 800 56px/1.02 var(--dd-font-head);
     letter-spacing: -0.02em;
   }
+  & h2 {
+    margin: 0;
+    font: 700 40px/1.08 var(--dd-font-head);
+  }
 }
 
 /* ---------- header ---------- */
@@ -97,6 +101,12 @@ body:has(.dd-story) {
   padding: 10px 12px;
   color: var(--dd-muted);
   font: 500 14px var(--dd-font-body);
+}
+/* below 640px only the logo and "Skip to live" stay in the header */
+@media (max-width: 639px) {
+  .dd-story nav {
+    display: none;
+  }
 }
 .dd-right {
   display: flex;
@@ -159,6 +169,10 @@ body:has(.dd-story) {
   letter-spacing: 0.12em;
   color: var(--dd-muted);
 }
+.dd-kick.is-money { color: var(--dd-money); }
+.dd-kick.is-proof { color: var(--dd-proof); }
+/* small text uses --dd-refuse-text; --dd-refuse (#C93F33) is for borders, lines and large figures only */
+.dd-kick.is-refuse { color: var(--dd-refuse-text); }
 
 /* ---------- hero ---------- */
 .dd-pulse {
@@ -186,7 +200,91 @@ body:has(.dd-story) {
   font-size: 14px;
 }
 .dd-story .dd-pill.is-money { color: var(--dd-money); }
-.dd-story .dd-pill.is-refuse { color: var(--dd-refuse); }
+.dd-story .dd-pill.is-refuse { color: var(--dd-refuse-text); border-color: var(--dd-refuse); }
+
+/* ---------- sections ---------- */
+.dd-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 14px;
+}
+/* a proof link whose URL is not wired yet */
+.dd-links .dd-todo {
+  border-bottom: 1px dashed currentColor;
+}
+.dd-col .dd-note {
+  font-size: 14px;
+}
+.dd-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.dd-box {
+  padding: 14px;
+  border-radius: var(--dd-radius-m);
+  background: var(--dd-card);
+  border: 1px solid var(--dd-line);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.dd-box small {
+  font-size: 13px;
+  color: var(--dd-muted);
+}
+.dd-box b {
+  font: 500 26px var(--dd-font-mono);
+  overflow-wrap: anywhere;
+}
+.dd-box b.is-refuse { color: var(--dd-refuse); }
+.dd-fail {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--dd-refuse-bg);
+  border: 1px solid var(--dd-refuse);
+  color: var(--dd-refuse-text);
+  font: 500 14px var(--dd-font-mono);
+}
+.dd-code {
+  margin: 0;
+  padding: 16px;
+  border-radius: var(--dd-radius-m);
+  background: var(--dd-code-bg);
+  color: var(--dd-code-fg);
+  border: 1px solid var(--dd-line);
+  font: 400 13px/1.7 var(--dd-font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.dd-list {
+  border-radius: var(--dd-radius-m);
+  background: var(--dd-card);
+  border: 1px solid var(--dd-line);
+}
+.dd-list > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  font: 400 13px var(--dd-font-mono);
+}
+.dd-list > div + div {
+  border-top: 1px solid var(--dd-line);
+}
+.dd-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.dd-story .dd-btn.is-ghost {
+  background: transparent;
+  color: var(--dd-text);
+  border: 1px solid var(--dd-line);
+}
 
 /* ---------- stage ---------- */
 .dd-side {
@@ -251,7 +349,7 @@ body:has(.dd-story) {
 .dd-agent .a-bub { transform-box: fill-box; transform-origin: center; animation: dd-bub 1.8s ease-out infinite; }
 .dd-agent .a-drop { transform-box: fill-box; animation: dd-drop 2.6s ease-in infinite; }
 .dd-agent .a-wave { transform-box: view-box; transform-origin: 9px 36px; animation: dd-wave 1.8s ease-in-out infinite; }
-.dd-agent.a-hop { animation: dd-hop 1.4s ease-in-out infinite; filter: hue-rotate(-40deg) saturate(1.15); }
+.dd-agent.a-hop { animation: dd-hop 1.4s ease-in-out infinite; filter: hue-rotate(35deg) saturate(1.15); }
 .dd-agent.a-floaty { animation: dd-floaty 3s ease-in-out infinite; }
 
 /* ---------- motion ---------- */
