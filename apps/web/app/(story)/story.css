@@ -687,6 +687,29 @@ body:has(.dd-story) {
     font: 400 14px var(--dd-font-mono);
     color: var(--dd-text);
   }
+  /* same card as the panel tables */
+  & .dd-table {
+    border: 1px solid var(--dd-line);
+    border-radius: var(--dd-radius-m);
+    background: var(--dd-card);
+    overflow-x: auto;
+  }
+  & table {
+    font-size: 14px;
+  }
+  & th,
+  & td {
+    padding: 12px 16px;
+    border-color: var(--dd-line);
+    white-space: nowrap;
+  }
+  & th {
+    font: 500 12px var(--dd-font-mono);
+    color: var(--dd-muted);
+  }
+  & tr:last-child td {
+    border-bottom: 0;
+  }
 }
 @media (max-width: 639px) {
   .dd-story .dd-guide h1 {
