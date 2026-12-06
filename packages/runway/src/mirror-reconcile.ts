@@ -118,6 +118,11 @@ export async function reconcileAgentLedger(options: ReconcileLedgerOptions): Pro
 
   const latest = latestByIntent(events);
   const due = latest.filter((e) => isDueForReconciliation(e, nowMs, delayMs));
+  // One payment settles one intent: a tx already matched (now or in an earlier
+  // cycle) cannot MATCH a second intent, or one payment would count as two sales.
+  const matchedTxIds = new Set(
+    latest.filter((e) => e.reconciliation === "MATCH" && e.tx_id !== null).map((e) => e.tx_id),
+  );
 
   const updated: LedgerEventType[] = [];
   const publishedTxIds: string[] = [];
@@ -129,7 +134,14 @@ export async function reconcileAgentLedger(options: ReconcileLedgerOptions): Pro
 
   for (const event of due) {
     const observation = await observeTransaction(options.mirrorUrl, event, options.agentAccountId, options.getTx);
-    const reconciled = reconcile(event, observation);
+    let reconciled = reconcile(event, observation);
+    if (reconciled.reconciliation === "MATCH" && event.tx_id !== null) {
+      if (matchedTxIds.has(event.tx_id)) {
+        reconciled = { ...reconciled, reconciliation: "MISMATCH", action_taken: `tx ${event.tx_id} already matched another intent` };
+      } else {
+        matchedTxIds.add(event.tx_id);
+      }
+    }
 
     if (reconciled.reconciliation === "MATCH") matched += 1;
     else if (reconciled.reconciliation === "MISMATCH") mismatched += 1;
