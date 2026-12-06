@@ -656,6 +656,92 @@ body:has(.dd-story) {
   }
 }
 
+/* ---------- panel ---------- */
+.dd-panel {
+  max-width: var(--dd-max-width);
+  margin: 0 auto;
+  padding: 56px 24px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+
+  & section {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+    padding-top: 28px;
+    border-top: 1px solid var(--dd-line);
+  }
+  & h2 {
+    font-size: 28px;
+  }
+  & h3 {
+    margin: 0;
+    font: 700 18px var(--dd-font-head);
+  }
+  & p {
+    margin: 0;
+  }
+  & .muted {
+    color: var(--dd-muted);
+  }
+  & .good {
+    color: var(--dd-money);
+  }
+  & .bad {
+    color: var(--dd-refuse-text);
+  }
+  & .mono,
+  & code {
+    font: 400 13px var(--dd-font-mono);
+  }
+  & .counters {
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 10px;
+  }
+  & .counter,
+  & .buyer,
+  & .dd-table {
+    border: 1px solid var(--dd-line);
+    border-radius: var(--dd-radius-m);
+    background: var(--dd-card);
+  }
+  & .counter-value {
+    font: 500 26px var(--dd-font-mono);
+  }
+  & .buyer dt {
+    color: var(--dd-muted);
+  }
+  & .dd-table {
+    overflow-x: auto;
+  }
+  & table {
+    font-size: 14px;
+  }
+  & th,
+  & td {
+    padding: 10px 14px;
+    border-color: var(--dd-line);
+  }
+  & th {
+    font: 500 12px var(--dd-font-mono);
+    color: var(--dd-muted);
+    white-space: nowrap;
+  }
+  & tr:last-child td {
+    border-bottom: 0;
+  }
+  & .tree ul {
+    border-color: var(--dd-line);
+  }
+}
+@media (max-width: 639px) {
+  .dd-story .dd-panel h1 {
+    font-size: 38px;
+  }
+}
+
 /* ---------- polish ---------- */
 .dd-theme {
   width: 36px;

@@ -129,6 +129,7 @@ export function Lineage({ agents, events }: { agents: EnsAgentProfile[] | string
       ) : events.length === 0 ? (
         <p className="muted">No evolution events on HCS yet.</p>
       ) : (
+        <div className="dd-table">
         <table>
           <thead>
             <tr>
@@ -153,6 +154,7 @@ export function Lineage({ agents, events }: { agents: EnsAgentProfile[] | string
             ))}
           </tbody>
         </table>
+        </div>
       )}
     </section>
   );

@@ -1,7 +1,9 @@
 import { createEnsPublicClient, listAgents, readEnsEnv, type EnsAgentProfile } from "@darwin/ens";
 import { decodeTopicMessage } from "@darwin/hedera";
 import { AgentRecord, LedgerEvent, LineageEvent, TraderDecision, type Claim } from "@darwin/shared";
-import { Counters, Lineage, parseStats, type Stats } from "../lineage.tsx";
+import { Counters, Lineage, parseStats, type Stats } from "../../lineage.tsx";
+import { Footer } from "../Footer";
+import { Header } from "../Header";
 
 const HASHSCAN = "https://hashscan.io/testnet";
 const API_URL = process.env["DARWIN_API_URL"] ?? "http://localhost:4021";
@@ -102,7 +104,12 @@ function Scene({ decisions, ledgers }: { decisions: TraderDecision[] | string; l
     return (
       <section>
         <h2>Same seller, same claim</h2>
-        <p className="muted">No VERIFY_FAILED decision on HCS yet.</p>
+        <p className="muted">
+          None of the trader&apos;s latest decisions is a VERIFY_FAILED: the control agent is retired. Its last refusal is{" "}
+          <a href={`${MIRROR_URL}/api/v1/topics/0.0.11730786/messages/197`} target="_blank" rel="noreferrer">
+            decisions #197 ↗
+          </a>
+        </p>
       </section>
     );
   }
@@ -167,11 +174,13 @@ function Fleet({ fleet }: { fleet: AgentRecord[] | string }) {
   return (
     <section>
       <h2>Fleet</h2>
+      <div className="dd-table">
       <table>
         <thead>
           <tr>
             <th>Agent</th>
             <th>Role</th>
+            <th>Status</th>
             <th>Mode</th>
             <th>Price</th>
             <th>Generation</th>
@@ -180,9 +189,10 @@ function Fleet({ fleet }: { fleet: AgentRecord[] | string }) {
         </thead>
         <tbody>
           {fleet.map((agent) => (
-            <tr key={agent.name}>
+            <tr key={agent.name} className={agent.status === "retired" ? "muted" : undefined}>
               <td>{agent.ensName}</td>
               <td>{agent.role === "control" ? <span className="badge bad">control (misconfigured)</span> : agent.role}</td>
+              <td>{agent.status}</td>
               <td>{agent.mode}</td>
               <td>{agent.price} HBAR</td>
               <td>{agent.generation}</td>
@@ -195,6 +205,7 @@ function Fleet({ fleet }: { fleet: AgentRecord[] | string }) {
           ))}
         </tbody>
       </table>
+      </div>
     </section>
   );
 }
@@ -215,6 +226,7 @@ function Ledger({ ensName, topicId, events }: AgentLedger) {
       {events.length === 0 ? (
         <p className="muted">No events yet.</p>
       ) : (
+        <div className="dd-table">
         <table>
           <thead>
             <tr>
@@ -248,6 +260,7 @@ function Ledger({ ensName, topicId, events }: AgentLedger) {
             ))}
           </tbody>
         </table>
+        </div>
       )}
     </section>
   );
@@ -263,11 +276,14 @@ export default async function Home() {
   ]);
   const ledgers = typeof ens === "string" ? ens : ens.ledgers;
   return (
-    <main>
-      <header>
-        <h1>Darwin Desk</h1>
-        <p className="muted">Hedera testnet · fleet, decisions and counters from the API; agents and ledgers from ENS and HCS</p>
-      </header>
+    <>
+      <Header />
+      <main className="dd-panel">
+        <span className="dd-kick is-proof">LIVE PANEL · HEDERA TESTNET</span>
+        <h1>The raw records.</h1>
+        <p className="dd-lead">
+          Fleet, decisions and counters come from the API; agents and ledgers are read from ENS and HCS on every request.
+        </p>
       <Counters stats={stats} />
       <Scene decisions={decisions} ledgers={ledgers} />
       <Fleet fleet={fleet} />
@@ -280,6 +296,8 @@ export default async function Home() {
       ) : (
         ledgers.map((ledger) => <Ledger key={ledger.ensName} {...ledger} />)
       )}
-    </main>
+      </main>
+      <Footer />
+    </>
   );
 }
