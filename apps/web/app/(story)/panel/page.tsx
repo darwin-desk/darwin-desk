@@ -215,7 +215,7 @@ function Fleet({ fleet }: { fleet: AgentRecord[] | string }) {
               <td>{agent.role === "control" ? <span className="badge bad">control (misconfigured)</span> : agent.role}</td>
               <td>{agent.status}</td>
               <td>{agent.mode}</td>
-              <td>{agent.price} HBAR</td>
+              <td>{Number(agent.price.toFixed(4))} HBAR</td>
               <td>{agent.generation}</td>
               <td>
                 <a href={`${HASHSCAN}/account/${agent.hederaAccountId}`} target="_blank" rel="noreferrer" className="mono">
@@ -314,8 +314,8 @@ export default async function Home() {
     <>
       <Header />
       <main className="dd-panel">
-        <span className="dd-kick is-proof">LIVE PANEL · HEDERA TESTNET</span>
-        <h1>The raw records.</h1>
+        <span className="dd-kick is-proof">Live panel · Hedera testnet</span>
+        <h1>The raw records</h1>
         <p className="dd-lead">
           Fleet, decisions and counters come from the API; agents and ledgers are read from ENS and HCS on every request.
         </p>

@@ -37,8 +37,8 @@ export function Proof({
 
   return (
     <section id="step-4">
-      <span className="dd-kick is-proof">04 · DON&apos;T TRUST US — CHECK</span>
-      <h2>Every claim has a receipt.</h2>
+      <span className="dd-kick is-proof">04 · Don&apos;t trust us, check</span>
+      <h2>Every claim has a receipt</h2>
       <div className="dd-two">
         {metrics
           // a counter the API could not read is left out, and so is a row with nothing behind it (0 external buyers)

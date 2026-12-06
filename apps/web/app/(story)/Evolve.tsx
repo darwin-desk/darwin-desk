@@ -4,8 +4,8 @@ import { ENS_APP, HASHSCAN, PARENT, TOPICS } from "./data";
 export function Evolve({ newborn }: { newborn: AgentRecord | null }) {
   return (
     <section id="step-3">
-      <span className="dd-kick is-refuse">03 · NATURAL SELECTION, ON-CHAIN</span>
-      <h2>Can&apos;t pay its way? It retires.</h2>
+      <span className="dd-kick is-refuse">03 · Natural selection, on-chain</span>
+      <h2>Can&apos;t pay its way? It retires</h2>
       <p>
         Each generation, an agent that can&apos;t cover its costs retires. Its funds return to the treasury and its ENS record
         reads retired. The healthiest agent spawns a child: a new Hedera account, a new ENS subname, one mutated gene.

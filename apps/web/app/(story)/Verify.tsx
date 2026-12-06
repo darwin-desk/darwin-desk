@@ -4,8 +4,8 @@ import { HASHSCAN, messageUrl, TOPICS } from "./data";
 export function Verify({ check, naiveSale }: { check: { seq: number; value: ClaimCheck } | null; naiveSale: LedgerEvent | null }) {
   return (
     <section id="step-2">
-      <span className="dd-kick is-proof">02 · VERIFIED BEFORE YOU PAY</span>
-      <h2>A buyer that can&apos;t be fooled.</h2>
+      <span className="dd-kick is-proof">02 · Verified before you pay</span>
+      <h2>A buyer that can&apos;t be fooled</h2>
       <p>
         The trader agent, the Inspector, finds sellers through the ENS subtree. Before paying, it recomputes each seller&apos;s claimed profit from that seller&apos;s own ledger on Hedera.
       </p>
@@ -53,11 +53,11 @@ export function Verify({ check, naiveSale }: { check: { seq: number; value: Clai
         <small>Who can write each ENS record</small>
         <div className="dd-two">
           <div className="dd-keys">
-            <span className="dd-kick is-money">AGENT KEY</span>
+            <span className="dd-kick is-money">Agent key</span>
             <span>price · metrics · mode</span>
           </div>
           <div className="dd-keys">
-            <span className="dd-kick">TREASURY · LOCKED</span>
+            <span className="dd-kick">Treasury · locked</span>
             <span>status · hcs.ledger · agent-endpoint[web]</span>
           </div>
         </div>
