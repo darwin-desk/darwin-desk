@@ -33,7 +33,7 @@ On 5 Dec at 18:34 UTC a buyer outside the team (account `0.0.11735107`) paid `fl
 curl -s $MIRROR/api/v1/topics/0.0.11730015/messages/223 | jq -r .message | base64 -d
 ```
 
-External revenue in total is three payments from this one buyer; two were delivered. The third settled while a deploy was restarting the API and is recorded as `PAID_NOT_DELIVERED` ([#348](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11730015/messages/348)).
+Our first external buyer, on 5 Dec, made three payments; two were delivered. The third settled while a deploy was restarting the API and is recorded as `PAID_NOT_DELIVERED` ([#348](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11730015/messages/348)). Live totals for all external buyers are on the [panel](https://darwin-desk.vercel.app/panel).
 
 ## 3. Recompute a claim
 
