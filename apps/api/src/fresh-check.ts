@@ -1,8 +1,8 @@
-// Per-sale fresh check (SPEC.md §5: "fresh check paid per sale"). After the buyer's
-// payment settles and before the signal is delivered, a seller agent that is not in
-// SURVIVAL buys HBAR/USD from hbar402 over x402 with its own Hedera account, behind
-// the spend shield. The check never stops a sale: the buyer has already paid, and
-// withholding the signal would be PAID_NOT_DELIVERED.
+// Fresh check, paid once per signal (SPEC.md §5 says per sale; see FRESH_CHECK_REUSE_MS).
+// After the buyer's payment settles and before the signal is delivered, a seller agent
+// that is not in SURVIVAL buys HBAR/USD from hbar402 over x402 with its own Hedera
+// account, behind the spend shield. The check never stops a sale: the buyer has already
+// paid, and withholding the signal would be PAID_NOT_DELIVERED.
 
 import { createBuyer, getBalanceHbar } from "@darwin/hedera";
 import {
@@ -37,12 +37,18 @@ export const FRESH_CHECK_SETTLE_TIMEOUT_MS = 15_000;
 // signals run for a 15 min horizon, and HBAR rarely moves 3% in that time, so a
 // move this large means the market the signal read is gone.
 export const STALE_MOVE = 0.03;
+// Later sales of the same signal reuse its paid check for this long. Paying hbar402
+// 0.01 HBAR on every 0.01 HBAR sale doubled the cost of a sale and priced flow out of
+// an external buyer's catalogue; HBAR/USD rarely moves 3% in five minutes.
+export const FRESH_CHECK_REUSE_MS = 5 * 60_000;
 
 export interface FreshCheckOutcome {
-  status: "skipped" | "blocked" | "unavailable" | "fresh" | "stale";
+  status: "skipped" | "blocked" | "unavailable" | "fresh" | "stale" | "reused";
   stale: boolean;
-  /** HBAR this sale's check settled; 0 when nothing was paid. */
+  /** HBAR this sale's check settled; 0 when nothing was paid, a reused check included. */
   marginalCost: number;
+  /** The check's settlement tx: this sale's, or for "reused" the sale that paid it. */
+  txId?: string;
 }
 
 export interface FreshCheckDeps {
@@ -73,10 +79,12 @@ export function createFreshCheck(deps: FreshCheckDeps): FreshCheck {
   // The reference price of each agent's current signal is the one its first sale
   // paid for: a signal carries no HBAR/USD of its own, so that first sale is never stale.
   const references = new Map<string, { hash: string; usd: number }>();
+  // Each agent's latest paid check, by signal. Concurrent sales of one signal wait for the
+  // same check instead of each paying; a failed check (null) is retried by the next sale.
+  const lastChecks = new Map<string, { hash: string; at: number; paid: Promise<{ stale: boolean; txId: string } | null> }>();
 
-  return async (agent, signalHash, saleTxId) => {
+  const check: FreshCheck = async (agent, signalHash, saleTxId) => {
     const { record } = agent;
-    if (record.mode === "SURVIVAL") return { status: "skipped", stale: false, marginalCost: 0 };
     const ts = deps.now().toISOString();
     const day = ts.slice(0, 10);
     const intentId = `fresh_${saleTxId}`;
@@ -129,10 +137,10 @@ export function createFreshCheck(deps: FreshCheckDeps): FreshCheck {
       const reference = references.get(record.name);
       if (reference?.hash !== signalHash) {
         references.set(record.name, { hash: signalHash, usd: paid.usd });
-        return { status: "fresh", stale: false, marginalCost };
+        return { status: "fresh", stale: false, marginalCost, txId: paid.txId };
       }
       const stale = Math.abs(paid.usd / reference.usd - 1) > STALE_MOVE;
-      return { status: stale ? "stale" : "fresh", stale, marginalCost };
+      return { status: stale ? "stale" : "fresh", stale, marginalCost, txId: paid.txId };
     } catch (error) {
       console.warn(`[fresh check ${record.name}] unavailable:`, error instanceof Error ? error.message : error);
       if (sent && marginalCost === 0 && unverified !== null) {
@@ -145,6 +153,27 @@ export function createFreshCheck(deps: FreshCheckDeps): FreshCheck {
     } finally {
       clearTimeout(timer);
     }
+  };
+
+  return async (agent, signalHash, saleTxId) => {
+    const { record } = agent;
+    if (record.mode === "SURVIVAL") return { status: "skipped", stale: false, marginalCost: 0 };
+    const at = deps.now().getTime();
+    for (;;) {
+      const last = lastChecks.get(record.name);
+      if (last?.hash !== signalHash || at - last.at >= FRESH_CHECK_REUSE_MS) break;
+      const paid = await last.paid;
+      if (paid !== null) return { status: "reused", stale: paid.stale, marginalCost: 0, txId: paid.txId };
+      // That check failed; unless another sale has started a new one meanwhile, this sale pays.
+      if (lastChecks.get(record.name) === last) break;
+    }
+    const outcome = check(agent, signalHash, saleTxId);
+    lastChecks.set(record.name, {
+      hash: signalHash,
+      at,
+      paid: outcome.then((o) => (o.txId !== undefined ? { stale: o.stale, txId: o.txId } : null)),
+    });
+    return outcome;
   };
 }
 
