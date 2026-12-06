@@ -23,6 +23,16 @@
   --dd-code-fg: #EAF1EE;
   --dd-violet: light-dark(#6550B8, #B3A4F2);
   --dd-ochre: light-dark(#9A6A12, #E0A43A);
+  /* Layered shadows in the page's own green-grey, never black; the first layer is a top light.
+     Dark surfaces get a light top edge instead: shadows do not read on them. */
+  --dd-elev-1: light-dark(
+    inset 0 1px 0 rgb(255 255 255 / 0.7), 0 1px 1px hsl(165 45% 15% / 0.05), 0 2px 4px hsl(165 45% 15% / 0.05), 0 6px 14px hsl(165 45% 15% / 0.06),
+    inset 0 1px 0 rgb(255 255 255 / 0.06)
+  );
+  --dd-elev-2: light-dark(
+    inset 0 1px 0 rgb(255 255 255 / 0.7), 0 1px 1px hsl(165 45% 15% / 0.05), 0 2px 4px hsl(165 45% 15% / 0.05), 0 6px 14px hsl(165 45% 15% / 0.06), 0 18px 36px hsl(165 45% 15% / 0.08),
+    inset 0 1px 0 rgb(255 255 255 / 0.1)
+  );
   --dd-radius-s: 8px;
   --dd-radius-m: 12px;
   --dd-radius-l: 24px;
@@ -302,6 +312,7 @@ body:has(.dd-story) {
 }
 .dd-stage {
   --dd-ring: var(--dd-money);
+  box-shadow: var(--dd-elev-1);
   container-type: inline-size;
   position: relative;
   height: 620px;
@@ -441,6 +452,7 @@ body:has(.dd-story) {
   z-index: 2;
 }
 .dd-ev {
+  box-shadow: var(--dd-elev-1);
   display: flex;
   gap: 12px;
   align-items: baseline;
@@ -765,6 +777,21 @@ body:has(.dd-story) {
   }
   & tr:last-child td {
     border-bottom: 0;
+  }
+  & .counter,
+  & .buyer,
+  & .dd-table {
+    box-shadow: var(--dd-elev-1);
+  }
+  /* cards lift on hover; tables stay put, a moving table is hard to read */
+  & .counter,
+  & .buyer {
+    transition: transform 0.2s ease-out, box-shadow 0.2s ease-out;
+  }
+  & .counter:hover,
+  & .buyer:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--dd-elev-2);
   }
   & .counter-value b {
     font: inherit;
