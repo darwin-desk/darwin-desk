@@ -13,6 +13,9 @@ const HASHSCAN = "https://hashscan.io/testnet";
 const API_URL = process.env["DARWIN_API_URL"] ?? "http://localhost:4021";
 const MIRROR_URL = process.env["HEDERA_MIRROR_TESTNET"] ?? "https://testnet.mirrornode.hedera.com";
 const LEDGER_ROWS = 25;
+// Our operator account. Agents pay it a fixed per-call price for model calls: an internal accounting
+// charge that the ledger records as EXTERNAL (README, "What is simulated").
+const TREASURY = "0.0.11703392";
 
 export const metadata: Metadata = {
   title: "Darwin Desk — live panel",
@@ -274,6 +277,9 @@ function Ledger({ ensName, topicId, events }: AgentLedger) {
                 <td>{e.direction === "INBOUND_SALE" ? "sale" : "cost"}</td>
                 <td>
                   <span className="mono">{e.counterparty}</span> <span className="muted">{e.counterparty_type}</span>
+                  {e.direction === "OUTBOUND_COST" && e.counterparty === TREASURY && (
+                    <> <span className="badge">internal accounting</span></>
+                  )}
                 </td>
                 <td>{e.settled.toFixed(3)}</td>
                 <td className={e.net_margin < 0 ? "bad" : "good"}>{e.net_margin.toFixed(3)}</td>

@@ -124,7 +124,7 @@ export async function loadStory(): Promise<StoryData> {
     earn.push({
       code: "SALE",
       tone: "money",
-      text: `+${s.settled} HBAR from ${s.counterparty} · ${s.counterparty_type}`,
+      text: `+${Number(s.settled.toFixed(4))} HBAR from ${s.counterparty} · ${s.counterparty_type}`,
       href: `${HASHSCAN}/transaction/${s.tx_id}`,
     });
   }
