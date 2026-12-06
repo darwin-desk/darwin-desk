@@ -1,6 +1,7 @@
 import { Buy } from "./Buy";
 import { Earn } from "./Earn";
 import { Evolve } from "./Evolve";
+import { Footer } from "./Footer";
 import { Header } from "./Header";
 import { Hero } from "./Hero";
 import { Proof } from "./Proof";
@@ -24,6 +25,7 @@ export default function StoryPage() {
           <Stage />
         </aside>
       </main>
+      <Footer />
     </>
   );
 }
