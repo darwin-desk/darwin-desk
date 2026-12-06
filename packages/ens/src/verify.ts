@@ -3,7 +3,7 @@
 // `VERIFY_FAILED` to the HCS `decisions` topic on mismatch beyond tolerance.
 
 import { randomUUID } from "node:crypto";
-import { publishJson, readTopicJson, type TopicMessage } from "@darwin/hedera";
+import { fromAllowedPayers, publishJson, readTopicJson, type TopicMessage } from "@darwin/hedera";
 import { summarize, UNCOUNTED } from "@darwin/runway";
 import {
   Claim,
@@ -162,7 +162,7 @@ async function readAllTopicJson<T>(
   let afterSequence: number | undefined;
   while (true) {
     const page = await readTopicJson(mirrorUrl, topicId, parse, { afterSequence, limit: pageSize });
-    items.push(...page);
+    items.push(...fromAllowedPayers(topicId, page));
     if (page.length < pageSize) break;
     const last = page[page.length - 1];
     if (!last || last.sequenceNumber === afterSequence) break;
