@@ -16,7 +16,7 @@ export function Header({ live = 0 }: { live?: number }) {
           <a href="/#step-3">Evolve</a>
           <a href="/#step-4">Proof</a>
           <a href="/#step-5">Buy</a>
-          <a href="/guide">Guide</a>
+          <a href="/panel">Panel</a>
         </nav>
         <div className="dd-right">
           {live > 0 && <span className="dd-live">{live} agents live</span>}
