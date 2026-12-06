@@ -18,7 +18,7 @@ Only what the git history, the issues and the docs in this repository show. Line
 
 | Tool | Used by | Used for |
 | :-- | :-- | :-- |
-| Claude Code (Claude Opus) | Hazar | Specs, architecture, integration, debugging, review, deploy |
+| Claude Code (Claude Opus, Claude Fable 5.2) | Hazar | Specs, architecture, integration, debugging, review, deploy, web site |
 | OpenCode (GLM 5.3, Kimi K3.1 Pro) | Hazar | Implementing written specs and their tests |
 | Claude | Beyza | Fleet signal agent, web panel |
 | Antigravity (Gemini) | Naol | Trader swap path, ENS, evolution, M5 docs |
@@ -57,6 +57,7 @@ At runtime the agents themselves call the Gemini API (`gemini-3.5-flash-lite`, `
 | Security fixes SEC-01 to SEC-12 and their tests (pull requests #36–#42) | *to be filled in* | Fixes and tests for the review findings | Beyza, Hazar |
 | `apps/api/src/{fresh-check,pricing}.ts`, `scripts/{shield-demo,backfill-*}.ts` | *to be filled in* | hbar402 fresh check, automatic repricing, shield demo records, backfill of the unrecorded sale | Hazar |
 | `apps/web/app/(story)/*` as first built (story page, stage, characters as SVG, `apps/web/DESIGN_SYSTEM.md`, `specs/frontend-rules.md`) | *to be filled in* | The story page from the team's design files | *to be filled in* |
+| `apps/web/app/(story)/panel/*` (`AutoRefresh.tsx`, `LiveHabitat.tsx`, `habitat.css`), `Count.tsx`, shadow tokens and the 6 Dec polish pass in `story.css`, live claim check on `/guide`, `packages/sdk/src/buy.ts` | Claude Code | Panel that refreshes every 20 s and plays real ledger records as a live scene, from Hazar's plan in `specs/2026-12-06-hazar-live-panel.md`; type, spacing and copy polish; one-command buyer script | *to be filled in by Hazar after review* |
 
 ## Unattended session (night of 6 Dec)
 
