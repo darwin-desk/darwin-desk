@@ -5,7 +5,9 @@ import { AgentRecord, LedgerEvent, LineageEvent, TraderDecision, type Claim } fr
 import { Counters, Lineage, parseStats, type Stats } from "../../lineage.tsx";
 import { Footer } from "../Footer";
 import { Header } from "../Header";
+import { TOPICS } from "../data";
 import { AutoRefresh } from "./AutoRefresh";
+import { LiveHabitat, type HabitatEvent } from "./LiveHabitat";
 
 const HASHSCAN = "https://hashscan.io/testnet";
 const API_URL = process.env["DARWIN_API_URL"] ?? "http://localhost:4021";
@@ -290,6 +292,40 @@ function Ledger({ ensName, topicId, events }: AgentLedger) {
   );
 }
 
+const label = (ensName: string) => ensName.split(".")[0] ?? ensName;
+
+// The live scene's records: the ledgers this page already read plus births and retirements, newest first.
+function habitatEvents(ledgers: AgentLedger[] | string, lineage: LineageEvent[] | string): HabitatEvent[] {
+  const fromLedgers = (typeof ledgers === "string" ? [] : ledgers).flatMap((ledger) =>
+    ledger.events.map((e): HabitatEvent => {
+      const sale = e.direction === "INBOUND_SALE";
+      return {
+        key: e.intent_id,
+        kind: sale ? (e.counterparty_type === "EXTERNAL" ? "external-sale" : "internal-sale") : "cost",
+        agent: label(ledger.ensName),
+        ts: e.ts,
+        amount: `${sale ? "+" : "−"}${e.settled.toFixed(3)} HBAR`,
+        detail: `${sale ? `from ${e.counterparty} ${e.counterparty_type}` : (e.action_taken ?? `to ${e.counterparty}`)} · ${e.reconciliation}`,
+        href: e.tx_id ? `${HASHSCAN}/transaction/${e.tx_id}` : ledger.topicId ? `${HASHSCAN}/topic/${ledger.topicId}` : null,
+      };
+    }),
+  );
+  const fromLineage = (typeof lineage === "string" ? [] : lineage)
+    .filter((e) => e.type !== "BIRTH_REJECTED")
+    .map(
+      (e): HabitatEvent => ({
+        key: `${e.type}-${e.agent}-${e.ts}`,
+        kind: e.type === "BIRTH" ? "birth" : "retirement",
+        agent: label(e.agent),
+        ts: e.ts,
+        amount: null,
+        detail: e.type === "BIRTH" && e.parent ? `child of ${label(e.parent)}` : e.reason,
+        href: `${HASHSCAN}/topic/${TOPICS.lineage}`,
+      }),
+    );
+  return [...fromLedgers, ...fromLineage].sort((a, b) => b.ts.localeCompare(a.ts)).slice(0, 20);
+}
+
 export default async function Home() {
   const [fleet, ens, decisions, stats, lineage] = await Promise.all([
     readApi("/v1/fleet", (body) => AgentRecord.array().parse((body as { agents?: unknown }).agents)),
@@ -313,10 +349,17 @@ export default async function Home() {
     const topicId = ens.agents.find((agent) => agent.ensName === failed.seller)?.ledgerTopicId;
     naiveSale = topicId ? await latestSale(topicId).catch(() => null) : null;
   }
+  const events = habitatEvents(ledgers, lineage);
+  const sale = events.find((e) => e.kind === "external-sale" || e.kind === "internal-sale");
+  const minutes = sale ? Math.max(0, Math.round((Date.now() - Date.parse(sale.ts)) / 60_000)) : 0;
+  const lastSale = sale
+    ? `last sale · ${minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 60)} h`} ago`
+    : "no sale among the latest records";
   return (
     <>
       <Header />
       <main className="dd-panel">
+        <div className="dd-ambient" aria-hidden="true" />
         <span className="dd-kick is-proof">Live panel · Hedera testnet</span>
         <h1>The raw records</h1>
         <p className="dd-lead">
@@ -324,6 +367,19 @@ export default async function Home() {
         </p>
         <AutoRefresh renderedAt={Date.now()} />
       <Counters stats={stats} />
+      {typeof fleet !== "string" && (
+        <LiveHabitat
+          agents={fleet.map((a) => ({
+            name: a.name,
+            role: a.role,
+            status: a.status,
+            generation: a.generation,
+            parent: a.parent === null ? null : label(a.parent),
+          }))}
+          events={events}
+          lastSale={lastSale}
+        />
+      )}
       <Scene failed={failed} naiveSale={naiveSale} />
       <Fleet fleet={fleet} />
       <Lineage agents={typeof ens === "string" ? ens : ens.agents} events={lineage} />

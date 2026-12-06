@@ -1,0 +1,132 @@
+/* Live fleet scene on the panel. Positions are percentages of the canvas; a flying dot starts at
+   (left, top) and moves by (--dx, --dy) percent of the canvas through container units, so only
+   transform is animated. */
+.dd-habitat-canvas {
+  position: relative;
+  height: 440px;
+  container-type: size;
+  border-radius: var(--dd-radius-l);
+  background: var(--dd-card);
+  border: 1px solid var(--dd-line);
+  box-shadow: var(--dd-elev-1);
+  overflow: hidden;
+}
+.dd-habitat-note {
+  font: 500 12px var(--dd-font-mono);
+  color: var(--dd-muted);
+}
+/* the story stage shrinks its agents when it is stuck above the text; this scene has the full width */
+.dd-habitat .dd-node {
+  transform: translate(-50%, -50%);
+}
+.dd-habitat-retired {
+  position: absolute;
+  inset: auto 0 12px;
+  display: flex;
+  justify-content: center;
+  gap: 32px;
+  opacity: 0.4;
+}
+.dd-habitat-retired > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.dd-habitat .is-money { color: var(--dd-money); }
+.dd-habitat .is-proof { color: var(--dd-proof); }
+.dd-habitat .is-refuse { color: var(--dd-refuse-text); }
+.dd-habitat .is-ochre { color: var(--dd-ochre); }
+.dd-habitat .is-violet { color: var(--dd-violet); }
+.dd-habitat .is-muted { color: var(--dd-muted); }
+.dd-habitat .dd-ripple {
+  animation-iteration-count: 2;
+  animation-fill-mode: forwards;
+}
+.dd-fly {
+  background: currentColor;
+  animation: dd-fly 1.4s ease-in-out both;
+}
+.dd-fly-label {
+  position: absolute;
+  font: 500 12px var(--dd-font-mono);
+  white-space: nowrap;
+  pointer-events: none;
+  animation: dd-fly-label 1.8s ease-out 1.2s both;
+}
+@keyframes dd-fly {
+  0% { transform: translate(-50%, -50%); opacity: 0; }
+  12%, 88% { opacity: 1; }
+  100% { transform: translate(calc(-50% + var(--dx) * 1cqw), calc(-50% + var(--dy) * 1cqh)); opacity: 0; }
+}
+@keyframes dd-fly-label {
+  0% { transform: translate(-50%, -50%); opacity: 0; }
+  20% { opacity: 1; }
+  100% { transform: translate(-50%, calc(-50% - 32px)); opacity: 0; }
+}
+
+.dd-feed {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--dd-radius-m);
+  background: var(--dd-card);
+  border: 1px solid var(--dd-line);
+  box-shadow: var(--dd-elev-1);
+  font: 400 13px var(--dd-font-mono);
+}
+.dd-feed li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 8px 16px;
+  animation: dd-slidein 0.4s ease-out both;
+}
+.dd-feed li + li {
+  border-top: 1px solid var(--dd-line);
+}
+.dd-feed b {
+  font-weight: 500;
+  min-width: 7ch;
+}
+.dd-feed span {
+  flex: 1 1 24ch;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dd-feed time {
+  color: var(--dd-muted);
+}
+
+@media (max-width: 639px) {
+  .dd-habitat-canvas {
+    height: 340px;
+  }
+  .dd-habitat .dd-node {
+    transform: translate(-50%, -50%) scale(0.7);
+  }
+}
+
+/* Page-wide backdrop for the panel: soft contour rings and two faint washes in the chapter colours.
+   The softness comes from gradient stops, not a filter, and only transform moves. */
+.dd-panel {
+  position: relative;
+  isolation: isolate;
+}
+.dd-ambient {
+  position: fixed;
+  inset: -10vh -10vw;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle at 22% 28%, color-mix(in srgb, var(--dd-money) 10%, transparent), transparent 42%),
+    radial-gradient(circle at 80% 70%, color-mix(in srgb, var(--dd-proof) 9%, transparent), transparent 46%),
+    repeating-radial-gradient(circle at 30% 35%, transparent 0 20px, color-mix(in srgb, var(--dd-money) 9%, transparent) 23px, transparent 28px),
+    repeating-radial-gradient(circle at 75% 72%, transparent 0 24px, color-mix(in srgb, var(--dd-proof) 7%, transparent) 27px, transparent 32px);
+  animation: dd-ambient-pan 24s ease-in-out infinite;
+}
+@keyframes dd-ambient-pan {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(-30px, -20px) scale(1.04); }
+}
