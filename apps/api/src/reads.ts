@@ -164,16 +164,25 @@ export function registerReadRoutes(app: express.Express, deps: ReadDeps): void {
     }
   });
 
-  app.get("/v1/trader/decisions", async (_req, res) => {
+  // Optional ?action= filters before the 100-row cut, so an old VERIFY_FAILED stays
+  // reachable after newer decisions push it out of the unfiltered list.
+  app.get("/v1/trader/decisions", async (req, res) => {
     const topicId = fleet.decisionsTopicId;
     if (!topicId) {
       res.status(503).json({ error: "decisions topic not configured" });
       return;
     }
+    const action = req.query.action;
+    const parsedAction = TraderDecision.shape.action.safeParse(action);
+    if (action !== undefined && !parsedAction.success) {
+      res.status(400).json({ error: `action must be one of ${TraderDecision.shape.action.options.join(", ")}` });
+      return;
+    }
     try {
       const decisions = await readAllTopicValues<TraderDecisionType>(mirrorUrl, topicId, TraderDecision.parse);
+      const selected = parsedAction.success ? decisions.filter((d) => d.action === parsedAction.data) : decisions;
       // The mirror pages oldest-first; the panel wants the newest on top.
-      res.json({ decisions: decisions.reverse().slice(0, 100) });
+      res.json({ decisions: selected.reverse().slice(0, 100) });
     } catch (error) {
       res.status(500).json({ error: errorMessage(error, "decisions read failed") });
     }
