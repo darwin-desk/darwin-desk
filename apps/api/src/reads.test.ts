@@ -8,6 +8,10 @@ import type { Client } from "@hiero-ledger/sdk";
 import { LedgerEvent, LineageEvent, TraderDecision } from "@darwin/shared";
 import { createApp } from "./app.ts";
 import type { Fleet, FleetAgent } from "./fleet.ts";
+import { configureTopicCache } from "./cache.ts";
+
+// Keep the HCS read cache in memory: no data/cache.sqlite from test runs.
+configureTopicCache({ path: ":memory:", warn: () => {} });
 
 function agent(name: string, accountId: string, ledgerTopicId: string, status: "alive" | "retired" = "alive"): FleetAgent {
   return {
