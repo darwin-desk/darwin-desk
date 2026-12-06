@@ -94,21 +94,54 @@ const SCENES: Scene[] = [
 export function Stage({ events }: { events: Record<number, StoryEvent[]> }) {
   const [step, setStep] = useState(0);
 
-  // The active chapter is the last one whose top edge has passed 55% of the viewport.
+  // The active chapter is the last one whose top edge has passed a line across the viewport: 55% down
+  // beside the story; when the stage is stacked above the story, 40px below the stuck stage.
   useEffect(() => {
-    const visible = new Set<number>();
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          const index = Number(entry.target.id.slice("step-".length));
-          if (entry.isIntersecting) visible.add(index);
-          else visible.delete(index);
-        }
-        if (visible.size > 0) setStep(Math.max(...visible));
-      },
-      { rootMargin: "0px 0px -45% 0px" },
-    );
-    for (const section of document.querySelectorAll('section[id^="step-"]')) observer.observe(section);
+    const stacked = matchMedia("(max-width: 1067px)");
+    let observer: IntersectionObserver | null = null;
+    const connect = () => {
+      observer?.disconnect();
+      const side = document.querySelector(".dd-side")?.getBoundingClientRect();
+      const line = stacked.matches && side ? Math.min(innerHeight - 1, side.bottom + 40) : innerHeight * 0.55;
+      const visible = new Set<number>();
+      observer = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            const index = Number(entry.target.id.slice("step-".length));
+            if (entry.isIntersecting) visible.add(index);
+            else visible.delete(index);
+          }
+          if (visible.size > 0) setStep(Math.max(...visible));
+        },
+        { rootMargin: `0px 0px -${Math.round(innerHeight - line)}px 0px` },
+      );
+      for (const section of document.querySelectorAll('section[id^="step-"]')) observer.observe(section);
+    };
+    connect();
+    addEventListener("resize", connect);
+    return () => {
+      removeEventListener("resize", connect);
+      observer?.disconnect();
+    };
+  }, []);
+
+  // The header wraps to one or two rows depending on width, and on narrow screens the stage itself
+  // is stuck under it; the sticky offsets and anchor padding read both real heights from CSS variables.
+  useEffect(() => {
+    const targets: [string, string][] = [
+      [".dd-header", "--dd-header-h"],
+      [".dd-side", "--dd-side-h"],
+    ];
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const name = targets.find(([selector]) => entry.target.matches(selector))?.[1];
+        if (name) document.documentElement.style.setProperty(name, `${Math.round(entry.borderBoxSize[0].blockSize)}px`);
+      }
+    });
+    for (const [selector] of targets) {
+      const element = document.querySelector(selector);
+      if (element) observer.observe(element);
+    }
     return () => observer.disconnect();
   }, []);
 
@@ -140,7 +173,6 @@ export function Stage({ events }: { events: Record<number, StoryEvent[]> }) {
 
   return (
     <div className="dd-stage" data-ring={scene.ring}>
-      <div className="dd-rings" />
       <div className="dd-stage-top">
         <span className={`dd-cap is-${scene.tone}`}>{scene.cap}</span>
         <div className="dd-tabs">
@@ -151,45 +183,48 @@ export function Stage({ events }: { events: Record<number, StoryEvent[]> }) {
           ))}
         </div>
       </div>
-      <svg className="dd-edges" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-        {edge("visitor", "scout", "proof", true)}
-        {edge("inspector", "scout", "line")}
-        {edge("inspector", "tracker", "line")}
-        {edge("inspector", "control", step === 2 ? "refuse" : "line", true)}
-        {evolved && edge("tracker", "newborn", "money", true)}
-        {evolved && edge("inspector", "newborn", "line")}
-      </svg>
-      {scene.dots.map((dot, i) => (
-        <span
-          key={`${step}-${dot}`}
-          className={dot === "visitor-scout" ? "dd-dot is-proof" : "dd-dot"}
-          style={{ animation: `dd-pay-${dot} ${DUR[dot]}s linear ${i * 0.4}s infinite` }}
-        />
-      ))}
-      {evolved && <span className="dd-ripple" />}
-      {nodes.map((node) => (
-        <div
-          key={node.slot}
-          className="dd-node"
-          style={{
-            left: `${POS[node.slot][0]}%`,
-            top: `${POS[node.slot][1]}%`,
-            opacity: scene.focus === "all" || scene.focus.includes(node.slot) ? 1 : 0.28,
-          }}
-        >
-          <Agent kind={node.kind} size={node.size} />
-          <span className={`dd-role is-${node.tone}`}>{node.role}</span>
-          {node.ens ? (
-            <span className="dd-name">
-              {node.ens}
-              <span className="dd-parent">{PARENT}</span>
-            </span>
-          ) : (
-            <span className="dd-name">{node.label}</span>
-          )}
-        </div>
-      ))}
-      {scene.badge && <div className="dd-stage-badge">VERIFY_FAILED · 0 HBAR</div>}
+      <div className="dd-canvas">
+        <div className="dd-rings" />
+        <svg className="dd-edges" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          {edge("visitor", "scout", "proof", true)}
+          {edge("inspector", "scout", "line")}
+          {edge("inspector", "tracker", "line")}
+          {edge("inspector", "control", step === 2 ? "refuse" : "line", true)}
+          {evolved && edge("tracker", "newborn", "money", true)}
+          {evolved && edge("inspector", "newborn", "line")}
+        </svg>
+        {scene.dots.map((dot, i) => (
+          <span
+            key={`${step}-${dot}`}
+            className={dot === "visitor-scout" ? "dd-dot is-proof" : "dd-dot"}
+            style={{ animation: `dd-pay-${dot} ${DUR[dot]}s linear ${i * 0.4}s infinite` }}
+          />
+        ))}
+        {evolved && <span className="dd-ripple" />}
+        {nodes.map((node) => (
+          <div
+            key={node.slot}
+            className="dd-node"
+            style={{
+              left: `${POS[node.slot][0]}%`,
+              top: `${POS[node.slot][1]}%`,
+              opacity: scene.focus === "all" || scene.focus.includes(node.slot) ? 1 : 0.28,
+            }}
+          >
+            <Agent kind={node.kind} size={node.size} />
+            <span className={`dd-role is-${node.tone}`}>{node.role}</span>
+            {node.ens ? (
+              <span className="dd-name">
+                {node.ens}
+                <span className="dd-parent">{PARENT}</span>
+              </span>
+            ) : (
+              <span className="dd-name">{node.label}</span>
+            )}
+          </div>
+        ))}
+        {scene.badge && <div className="dd-stage-badge">VERIFY_FAILED · 0 HBAR</div>}
+      </div>
       <div className="dd-events" key={step}>
         {cards.map((card, i) => {
           const body = (
