@@ -71,18 +71,13 @@ Four retirement records, two retired agents: the first rule had no minimum fleet
 
 ## 5. Buy a signal
 
-This step needs an ECDSA Hedera testnet account (free at [portal.hedera.com](https://portal.hedera.com)). Clone the repo, run `pnpm install`, then from `packages/sdk`:
+This step needs an ECDSA Hedera testnet account (free at [portal.hedera.com](https://portal.hedera.com)). Clone the repo, run `pnpm install`, then from the repo root:
 
 ```bash
-SEPOLIA_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com ENS_PARENT_NAME=darwin-desk-s3-5bf212.eth \
-node -e 'import("./src/index.ts").then(async ({ createDarwin }) => {
-  const darwin = createDarwin({ accountId: process.env.MY_ACCOUNT_ID, privateKey: process.env.MY_PRIVATE_KEY });
-  const { signal, txId } = await darwin.buy("flow", { maxPrice: 0.05 });
-  console.log(signal.direction, signal.confidence, txId);
-})'
+MY_ACCOUNT_ID=0.0.x MY_PRIVATE_KEY=0x... node packages/sdk/src/buy.ts flow 0.05
 ```
 
-The SDK finds `flow`'s endpoint in ENS, asks for a quote, refuses to pay above `maxPrice` and pays in testnet HBAR. Your payment appears as an `EXTERNAL` sale on `flow`'s ledger.
+The script finds `flow`'s endpoint in ENS, asks for a quote, refuses to pay above the cap (0.05 HBAR here) and pays in testnet HBAR. Your payment appears as an `EXTERNAL` sale on `flow`'s ledger.
 
 ## 6. Known limits
 

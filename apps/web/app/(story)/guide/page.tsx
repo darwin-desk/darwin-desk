@@ -224,17 +224,12 @@ curl -s ${PUBLIC_API}/v1/agents/flow/ledger | jq '.events | length'`}</pre>
           <h2>5 · Buy a signal</h2>
           <p>
             This step needs an ECDSA Hedera testnet account (free at <Out href="https://portal.hedera.com">portal.hedera.com</Out>).
-            Clone the repo, run <code>pnpm install</code>, then from <code>packages/sdk</code>:
+            Clone the repo, run <code>pnpm install</code>, then from the repo root:
           </p>
-          <pre className="dd-code">{`SEPOLIA_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com ENS_PARENT_NAME=${PARENT} \\
-node -e 'import("./src/index.ts").then(async ({ createDarwin }) => {
-  const darwin = createDarwin({ accountId: process.env.MY_ACCOUNT_ID, privateKey: process.env.MY_PRIVATE_KEY });
-  const { signal, txId } = await darwin.buy("flow", { maxPrice: 0.05 });
-  console.log(signal.direction, signal.confidence, txId);
-})'`}</pre>
+          <pre className="dd-code">{`MY_ACCOUNT_ID=0.0.x MY_PRIVATE_KEY=0x... node packages/sdk/src/buy.ts flow 0.05`}</pre>
           <p>
-            The SDK finds flow&apos;s endpoint in ENS, asks for a quote, refuses to pay above maxPrice and pays in testnet
-            HBAR. Your payment appears as an EXTERNAL sale on flow&apos;s ledger.
+            The script finds flow&apos;s endpoint in ENS, asks for a quote, refuses to pay above the cap (0.05 HBAR here)
+            and pays in testnet HBAR. Your payment appears as an EXTERNAL sale on flow&apos;s ledger.
           </p>
         </section>
 
