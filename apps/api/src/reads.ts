@@ -4,7 +4,7 @@
 // every mirror fetch goes through a tiny in-memory URL-keyed cache.
 
 import type express from "express";
-import { getBalanceHbar, readTopicJson } from "@darwin/hedera";
+import { getBalanceHbar } from "@darwin/hedera";
 import { averageCostPerCall, runwayCalls, summarize } from "@darwin/runway";
 import { createEnsPublicClient, readEnsEnv, verifyAgentByLabel } from "@darwin/ens";
 import {
@@ -16,6 +16,7 @@ import {
   type TraderDecision as TraderDecisionType,
 } from "@darwin/shared";
 import type { Fleet, FleetAgent } from "./fleet.ts";
+import { readTopicCached } from "./cache.ts";
 
 export interface ReadDeps {
   fleet: Fleet;
@@ -72,21 +73,9 @@ function installMirrorCache(mirrorUrl: string): void {
   globalThis.fetch = wrapped;
 }
 
-// Pages a whole topic oldest-first until the mirror returns an empty page; a
-// repeated sequence number also stops the loop.
-async function readAllTopicValues<T>(mirrorUrl: string, topicId: string, parse: (input: unknown) => T): Promise<T[]> {
-  const values: T[] = [];
-  let afterSequence: number | undefined;
-  for (;;) {
-    const page = await readTopicJson(mirrorUrl, topicId, parse, { afterSequence, limit: 100 });
-    for (const message of page) values.push(message.value);
-    if (page.length === 0) break;
-    const last = page[page.length - 1]!;
-    if (last.sequenceNumber === afterSequence) break;
-    afterSequence = last.sequenceNumber;
-  }
-  return values;
-}
+// Whole topic oldest-first through the incremental SQLite cache (cache.ts):
+// only messages after the highest cached sequence number come from the mirror.
+const readAllTopicValues = readTopicCached;
 
 // Mirror GET /api/v1/balances?account.id=… ; tinybars → HBAR.
 // Mirror GET /api/v1/topics/<id>/messages?order=desc&limit=1: the topic's
