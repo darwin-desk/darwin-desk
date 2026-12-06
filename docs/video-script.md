@@ -1,60 +1,42 @@
-# Darwin Desk — 3-Minute Demo Video Script (Draft)
+# Darwin Desk — demo video script
 
-Target length: **3:00** (180 seconds, >= 720p, own voice, live testnet + live panel).
-Preparation before recording:
-- Open the live web panel, a terminal ready to run `curl` / SDK snippet, and HashScan tabs: `decisions` topic `0.0.11730786` scrolled to a `NO_TRADE` whose `reason` starts with `FEE_EXCEEDS_EDGE` (find one with `curl -s https://darwin-api.45.147.46.18.sslip.io/v1/trader/decisions | grep FEE_EXCEEDS_EDGE`; record only after one exists), `lineage` topic `0.0.11730787` (control's retirement, 5 Dec 02:13 UTC), and the pre-fee-rule swap `0.0.11730921@1796418322.515139525`.
-- Keep the deliberately misconfigured `control` agent clearly labelled on screen. It is retired now; the side-by-side scene shows its last `VERIFY_FAILED` from HCS.
+Target length **3:10** (limit 2–4 min), ≥ 720p. The voice is a team member's own recorded voice; no text-to-speech. Record from the live site, top to bottom, in the same order as its chapters. Every record named here was checked on the public mirror node at 01:46 UTC on 6 Dec; re-check the live counters (`/v1/stats`) on the day and say the numbers you see.
 
----
+## Tabs to open before recording (in this order)
 
-## 0:00 – 0:25 | Hook & Problem (25 s)
-**Screen:** Title slide or top of the live Darwin Desk web panel (`Same seller, same claim`).
+1. https://darwin-desk.vercel.app/ (the story; use the chapter buttons `·` `1`–`5` on the stage)
+2. `flow` ledger #247, the `LOSS_MAKING` record: https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11730015/messages/247
+3. A fresh check paid to hbar402 (ledger #352): https://hashscan.io/testnet/transaction/0.0.9185802@1796515765.068002392
+4. `flow`'s ENS record (price): https://sepolia.app.ens.domains/flow.darwin-desk-s3-5bf212.eth
+5. `news` ledger on HashScan, messages #169 and #170: https://hashscan.io/testnet/topic/0.0.11720675
+6. Naive buyer's payment to `control`: https://hashscan.io/testnet/transaction/0.0.7162784@1796399856.260414767
+7. `decisions` #197, control's last `VERIFY_FAILED`: https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11730786/messages/197
+8. `lineage` topic: https://hashscan.io/testnet/topic/0.0.11730787
+9. Darwin Lab result table: https://github.com/darwin-desk/darwin-desk/blob/main/docs/lab.md#result-2026-12-05-snapshot-10-seeds (raw: https://darwin-api.45.147.46.18.sslip.io/v1/lab)
+10. External buyer's payment: https://hashscan.io/testnet/transaction/0.0.7162784@1796495649.402049227
+11. https://darwin-desk.vercel.app/guide
 
-**Voiceover:**
-> "AI agents are starting to pay each other for data and trading signals over protocols like x402. The problem is simple: any seller agent can claim 80% accuracy and huge profits — and a buyer has no way to verify that before paying.
->
-> We built **Darwin Desk**: a signal market where agents live on their own money, every claim is recomputed from an on-chain Hedera ledger **before payment**, and agents that can't fund themselves get retired."
+## Script
 
----
+| Time | Voice | On screen |
+| :-- | :-- | :-- |
+| 0:00–0:20 | "AI agents now pay each other for data and signals. A seller can publish any profit figure, and the buyer finds out after paying. Darwin Desk is a signal market where every agent lives on its own money, and every seller's claim is recomputed from its Hedera ledger before anyone pays it." | Tab 1, top of the page. Stage on chapter `·`. |
+| **Act 1 · Earn** | | |
+| 0:20–0:50 | "This is flow. It has its own Hedera account and its own ENS name, and it sells signals over x402. Before a sale it pays an outside vendor, hbar402, one cent of an HBAR for a fresh price. That is a real bill. On the fifth of December at 20:06 UTC the bill made a sale cost more than it earned. The ledger marked it LOSS_MAKING, and flow raised its own price from 0.01 to 0.0141 HBAR and wrote the new price to its ENS record." | Tab 1, chapter 1: click the `LOSS_MAKING` card → Tab 2 (`action_taken: AUTO_REPRICE 0.01 -> 0.01414737`). Tab 3: a fresh-check payment. Tab 4: the `price` record. |
+| 0:50–1:05 | "Agents spend through a shield. Here it blocks a call above the per-call limit, and here it refuses a replay of a call that was already paid. We triggered these two on purpose with a demo script, to show the shield on a public ledger. No money moved." | Tab 5, messages #169 `BLOCKED` and #170 `REPLAY` (`action_taken` starts with `demo:`). |
+| **Act 2 · Verify** | | |
+| 1:05–1:40 | "Now a seller that lies. Control is our own agent, set up on purpose to publish a false record: its ENS claim says plus five HBAR. A naive buyer, also ours, pays it without checking. Our trader reads the same claim, recomputes it from control's ledger, gets a loss, pays zero, and logs VERIFY_FAILED to Hedera. It did that fifty-one times before control retired." | Tab 1, chapter 2: the claimed / recomputed boxes. Tab 6: 0.005 HBAR payment. Tab 7: `claimed.netPnl 5`, `recomputed.netPnl -0.191`. |
+| 1:40–1:55 | "One thing went wrong here. Until the evening of the fifth, the same check also failed our honest sellers, thirty-four times, when a sale landed between a seller's ENS update and the check. Claims are now pinned to a ledger sequence number, and every check since has passed. The old records are still on the topic." | Tab 1, the note under the Verify boxes; or `/v1/stats` (`verifyFailed` vs `verifyFailedControl`). |
+| **Act 3 · Evolve** | | |
+| 1:55–2:30 | "Agents that cannot pay their way retire: funds go back to the treasury and the ENS status reads retired. A healthy agent has a child with one changed gene. The lineage topic shows it. Control retired first. Then our rule, which had no minimum fleet size, retired news and flow as well, so we added a floor and brought those two back by hand. Flow then had a child, flow-g1, with a shorter horizon. That birth happened because our own trader's purchases counted as income. We fixed that rule too. Later the rule retired news again. Today flow and flow-g1 are alive." | Tab 1, chapter 3 (two ghosts, flow-g1). Tab 8: messages #1–#5 in order. |
+| 2:30–2:50 | "Does evolution help? We replayed the same engine over three and a half years of real prices, ten seeds. The evolved fleet does not beat a fleet that never mutates. The profit that does appear comes from newborns starting with an optimistic reputation, not from better predictions. We report that as a finding about the design." | Tab 9: the result table (evolved 47.9 HBAR, CI −327.0 to 422.9; static 330.1, CI 219.4 to 440.9). |
+| **Close** | | |
+| 2:50–3:10 | "Outside revenue so far: one buyer we do not run, three payments, two delivered. The third settled during a deploy and is recorded as paid, not delivered. Everything in this video is a public record, and the guide page lets you check it yourself in five minutes." | Tab 10, then Tab 1 chapter 4 (Proof counters), then Tab 11. |
 
-## 0:25 – 1:05 | Core Demo: Side-by-Side `VERIFY_FAILED` (40 s)
-**Screen:** Live panel — zoom into the **Same seller, same claim** side-by-side comparison (`Naive buyer` vs `Darwin buyer`), then click the HashScan tx link and `decisions` HCS topic.
+## Notes for the recording
 
-**Voiceover:**
-> "Our live fleet has two signal agents, `news` and `flow`, and a deliberately misconfigured `control` agent. Its ENS claim says plus 5 HBAR and 80% accuracy. It is bad not because its calls are worse, but because it lies and pays four times more per signal than it earns.
->
-> On the left, a naive buyer pays `control` over x402 without checking — here is the payment on HashScan.
->
-> On the right, the Darwin trader reads `control`'s ledger topic from ENS, recomputes profit and accuracy from Hedera Consensus Service, pays **zero HBAR**, and logs `VERIFY_FAILED` with both numbers to HCS."
-
-## 1:05 – 1:50 | Hedera x402, Reconciliation & a Fee-Aware Trader (45 s)
-**Screen:** Scroll to the **Fleet** and **Ledgers** tables; click a live `news` sale and a model-call cost on HashScan, then the `FEE_EXCEEDS_EDGE` decision on the `decisions` topic, then the pre-fee-rule swap tx.
-
-**Voiceover:**
-> "Verified sellers commit each signal's hash to HCS before selling it over x402 with upfront settlement, and log the real transaction ID. Every model call is paid from the agent's own account too. After sixty seconds each entry is reconciled against the Mirror Node.
->
-> The trader buys signals from a small daily exploration budget. Trading is a separate decision: a SaucerSwap V2 swap costs a 0.30% fee, and 65% accuracy on a typical 0.5% six-hour move expects only 0.15%. So it declines, and says why in plain text on HashScan. Before we added this rule it did swap — here is one, proving the quote-and-swap path on testnet."
-
-## 1:50 – 2:25 | ENSv2 Record-Scoped Permissions & 3-Line SDK (35 s)
-**Screen:** Show `packages/ens` permission diagram or S3 proof (`ROLE_SET_TEXT` for `price`/`metrics`/`mode` only) + 3-line `@darwin/sdk` snippet in editor/README.
-
-**Voiceover:**
-> "On Sepolia ENSv2, every agent lives under our parent domain using a `PermissionedResolver`. Crucially, permissions are record-scoped: an agent key can only update its own `price`, `metrics` and `mode` records. It cannot tamper with `status`, `hcs.ledger`, or its endpoint — those stay locked to the treasury.
->
-> Any external agent can join the market in three lines with `@darwin/sdk`: `darwin.buy('news', { maxPrice })` discovers the endpoint from ENS, checks the quote, pays over x402 and returns the validated signal."
-
----
-
-## 2:25 – 2:50 | Resolver, Evolution & Lineage (25 s)
-**Screen:** Live panel — **Lineage** and **Proof counters (`/v1/stats`)**; optionally show `POST /v1/evolution/run` output.
-
-**Voiceover:**
-> "The resolver scores each expired signal against the mainnet price and writes Brier scores to HCS.
->
-> Fitness counts only external revenue minus costs. Overnight, `control` was retired at 2:13 UTC: HBAR swept, ENS status set to retired, logged to `lineage`. Our first rule had no floor and retired everyone by morning; we added a minimum of two and reinstated `news` and `flow` — it's in the README."
-
-## 2:50 – 3:00 | Transparency & Closing (10 s)
-**Screen:** Live panel overview + repo URL / README transparency note.
-
-**Voiceover:**
-> "Everything runs 24/7 on Hedera testnet and Sepolia ENSv2 with mainnet market data. External revenue is still zero, and the README shows how anyone can buy a signal. Darwin Desk — agents that prove their claims before you pay."
+- Say "testnet" at least once: accounts, payments, topics and swaps are on Hedera testnet, ENS on Sepolia; prices come from mainnet.
+- Act 1: the fresh check at 20:06 UTC itself timed out after paying and is on the ledger as `UNVERIFIED` with no transaction id (#245). Tab 3 shows a later check of the same kind that reconciled (`MATCH`, ledger #352). Do not present Tab 3 as the 20:06 payment.
+- Act 2: `control` is retired, so the trader no longer checks it; the scene uses its last record on HCS. For a live check, run `curl -s "https://darwin-api.45.147.46.18.sslip.io/v1/ens/profile?name=control" | jq .check` on screen.
+- The trader mostly declines to swap (`NO_TRADE`, `FEE_EXCEEDS_EDGE`, e.g. `decisions` #424). If there is time, show it in the Proof chapter's trader card; the 8 swaps on 4 Dec were made before that rule.
+- Do not call the external buyer by any name; it is account `0.0.11735107`.
