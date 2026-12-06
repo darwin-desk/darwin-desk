@@ -538,10 +538,40 @@ body:has(.dd-story) {
     text-overflow: ellipsis;
   }
 }
-/* chapter buttons are a presenter control; on phones scrolling drives the stage */
+/* chapter buttons are a presenter control; on phones scrolling drives the stage. The stuck stage
+   also gives up its event cards and some height there, so the text keeps most of the screen. */
 @media (max-width: 639px) {
-  .dd-tabs {
+  .dd-tabs,
+  .dd-events {
     display: none;
+  }
+  .dd-canvas {
+    height: 210px;
+  }
+  .dd-node {
+    transform: translate(-50%, -50%) scale(0.5);
+  }
+  .dd-side {
+    padding: 6px 0;
+  }
+  .dd-bar {
+    padding: 8px 16px;
+  }
+  .dd-header .dd-bar {
+    flex-wrap: nowrap;
+  }
+  .dd-story .dd-logo {
+    font-size: 16px;
+  }
+  .dd-story h1 {
+    font-size: 36px;
+  }
+  .dd-story h2 {
+    font-size: 30px;
+  }
+  .dd-col section {
+    min-height: 0;
+    padding: 40px 0;
   }
 }
 
